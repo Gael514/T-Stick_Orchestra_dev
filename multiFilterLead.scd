@@ -52,16 +52,16 @@
 		]);
 
 		// Number of partials
-		instrument.add(\numPartials -> 15);
+		instrument.add(\numPartials -> 10);
 
 		// timbre presets
 		// [harmo, rq, ampMat, freqMuls..., amps..., timeScale...]
 		instrument.add(\timbre -> Dictionary.newFrom([
 			\p2bell,
 			[
-				1.0, 0.001, 40.dbamp,
-				[1.0, 1.0, 0.844, 0.750, 0.826, 1.011, 1.228, 1.366, 1.504, 1.640, 1.782, 1.0, 1.0, 1.0, 1.0],
-				[0.4, 1.0, 0.6, 0.4, 0.7, 0.6, 0.5, 0.1, 0.05, 0.01, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp],
+				1.0, 0.005, 20.dbamp,
+				[1.0, 1.0, 0.844, 0.750, 0.826, 1.011, 1.228, 1.366, 1.504, 1.640],
+				[0.4, 1.0, 0.6, 0.4, 0.7, 0.6, 0.5, 0.1, 0.05, 0.01],
 				Array.fill(instrument[\numPartials], 1.0)
 			].flat,
 			// \p2glass,
@@ -99,12 +99,12 @@
 			// 	Array.fill(instrument[\numPartials], 1).normalizeSum,
 			// 	Array.fill(instrument[\numPartials], 1.0)
 			// ].flat,
-			\p3woodPerc,
+			\p3sine,
 			[
-				1.2, 0.01, 40.dbamp,
-				Array.fill(instrument[\numPartials], 1.0),
-				Array.geom(instrument[\numPartials], 1.0, 0.7).normalizeSum,
-				Array.geom(instrument[\numPartials], 1.0, 0.25)
+				1.0, 0.01, 10.dbamp,
+				[1.0, 1.0, 0.844, 0.750, 0.826, 1.011, 1.228, 1.366, 1.504, 1.640],
+				[1.0, 1.0, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp],
+				Array.fill(instrument[\numPartials], 1.0)
 			].flat,
 			// \stonePerc,
 			// [
@@ -528,7 +528,7 @@
 					// Impulse.kr(0) plays a single impulse as initial trigger
 					trig = Changed.kr(selector) + Impulse.kr(0);
 					numParams = instrument[\busSynth]["timbre"].numChannels;
-					lag = Array.fill(numParams, {0.5.rrand(2.0)});
+					lag = Array.fill(numParams, {1.0.rrand(3.0)});
 					curv = [-4.0] ++ Array.fill(numParams - 1, {-4.0.rrand(4.0)});
 
 					// position to read from in the buffer
@@ -813,7 +813,7 @@
 			// OSCdef reads raw touch sensor values
 			OSCdef.new(interface ++ "/touchTrig", {
 				arg msg;
-				var touchVals, normTouch, noteVal = [], noteTrig = [], noteVib, ctrlArea;
+				var touchVals, normTouch, noteVal = [], noteTrig = [], noteVib, ctrlArea, noteVolume;
 				var acssk, ctrlOn, noteOn, ctrlOff, noteOff;
 				var dustDens, dustAmp = 1.0, noteDB, noteAmp;
 				var presetSel, params;
@@ -833,6 +833,10 @@
 				[29, 28, 26, 25, 23, 22, 20, 19, 17, 16, 14, 13].pairsDo{|a, b|
 					noteVal = noteVal.add((normTouch[a] + normTouch[b]) / 2);
 				};
+
+				// create an array for note volume (average of 3 )
+				noteVolume = normTouch[29..12].clump(3).collect{|triplet| triplet.mean};
+				// noteVolume.round(0.1).postln;
 
 				// every third strip from number 12 is reserved for vibrato
 				noteVib = normTouch[(12, 15..27).reverse];
@@ -916,8 +920,8 @@
 				// calculate notes amplitude
 				// dustAmp included for loudness correction
 				// noteAmp = noteVal.lincurve(0.0, 0.7, -80, 0, 2, \minmax).dbamp;
-				noteAmp = noteVal.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp
-				* instrument[\noteComp].(instrument[\minorPenta] * 2.pow(instrument[\synthOct])); // added note loudness compensation
+				// noteAmp = noteVolume.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp * instrument[\noteComp].(instrument[\minorPenta] * 2.pow(instrument[\synthOct])); // added note loudness compensation
+				noteAmp = noteVal.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp; // remove loudness compensation
 
 				// noteAmp = noteDB * dustAmp;
 				// [acssk[0], dustDens].postln;
@@ -1164,12 +1168,13 @@
 			); //rq multiplié par amps (ou autre Array)
 
 			sigFilt = LPF.ar(sigFilt, 0.5*freqMax);
+			// freqMax.poll;
 
 			// sigFilt = BLowPass.ar(sigFilt, 0.5*freqMax, 0.3); // RETRAVAILLER!!!
 			// sigFilt = BLowPass.ar(sigFilt, 0.5*freqMax, 2); // RETRAVAILLER!!!
 
 			// LeakDC added for security
-			//sigFilt = LeakDC.ar(sigFilt, 0.995);
+			sigFilt = LeakDC.ar(sigFilt, 0.995);
 
 			// Compressor Downward (classical)
 			// sigComp = CompanderD.ar(sigFilt, -30.dbamp, 1.0, 1/4, 0.01, 0.01);

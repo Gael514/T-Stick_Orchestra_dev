@@ -309,7 +309,8 @@
 			if(onOff == 1) {
 				instrument.add(\calibRoutine -> Routine{
 					loop{
-						val = bus.getSynchronous;
+						val = bus.getnSynchronous;
+						val = val.mean;
 
 						if( arr.size < 10,
 							{
@@ -452,104 +453,142 @@
 					Out.kr(instrument[\busSynth]["rqMod"], rqMod);
 				}.play(instrument[\mappingGrp]);
 
-				{
-					// REVIST BOF map to shake???
-					// mapping for partials modulation
-					//
-					var aMod, fMod, shake, shakeMean, aDev, fDev, speed, aPartials, fPartials, numPartials = instrument[\numPartials];
-					shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).mean;
-					// read fMuls on timbre control bus
-					fPartials = In.kr(instrument[\busSynth]["timbre"].subBus(3, numPartials), numPartials);
-					// read amps on timbre control bus
-					// aPartials = In.kr(instrument[\busSynth]["timbre"].subBus(numPartials + 3, numPartials), numPartials);
-
-					// Running average over 60 control cycles
-					// OSC messages received at about 125 Hz
-					// Control block size: 64 samples -> 750 Hz (SR = 48 kHz)
-					// 60 cycles ~ 10 OSC values
-					shakeMean = RunningSum.kr(shake, 60) * (60.reciprocal);
-					// shakeMean.round(0.1).poll(label: "shake");
-
-					// aDev = (shake.mean.linlin(-5, 5, -10, 10, nil)).dbamp;
-					// Partial frequency deviation (for ref FM patch, max dev 3)
-					fDev = (shakeMean.lincurve(instrument[\calibrationVals][\shakeThresh][1], instrument[\calibrationVals][\shakeMax][1], 1, 36.midiratio, -2, \min));
-					// speed = LagUD.kr(gyro.abs.mean.lincurve(0, 10, 0.5, 2, -4), 2, 2);
-
-					// fDev.round(0.1).poll(label: "dev");					// partials amp modulation
-					// aMod = LFNoise2.kr(speed.dup(numPartials)).range(aDev, aDev.reciprocal) * aPartials;
-
-					// partials freq modulation
-					fMod = LFNoise2.kr(LFNoise1.kr(5).range(0.5, 2).dup(numPartials)).range(fDev, fDev.reciprocal) * fPartials;
-
-					// Out.kr(instrument[\busSynth]["partialsAmod"], aMod);
-					Out.kr(instrument[\busSynth]["partialsFmod"], fMod);
-				}.play(instrument[\mappingGrp]);
+				// {
+				// 	// REVIST BOF map to shake???
+				// 	// mapping for partials modulation
+				// 	//
+				// 	var aMod, fMod, shake, shakeMean, aDev, fDev, speed, aPartials, fPartials, numPartials = instrument[\numPartials];
+				// 	shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).mean;
+				// 	// read fMuls on timbre control bus
+				// 	fPartials = In.kr(instrument[\busSynth]["timbre"].subBus(3, numPartials), numPartials);
+				// 	// read amps on timbre control bus
+				// 	// aPartials = In.kr(instrument[\busSynth]["timbre"].subBus(numPartials + 3, numPartials), numPartials);
+				//
+				// 	// Running average over 60 control cycles
+				// 	// OSC messages received at about 125 Hz
+				// 	// Control block size: 64 samples -> 750 Hz (SR = 48 kHz)
+				// 	// 60 cycles ~ 10 OSC values
+				// 	shakeMean = RunningSum.kr(shake, 60) * (60.reciprocal);
+				// 	// shakeMean.round(0.1).poll(label: "shake");
+				//
+				// 	// aDev = (shake.mean.linlin(-5, 5, -10, 10, nil)).dbamp;
+				// 	// Partial frequency deviation (for ref FM patch, max dev 3)
+				// 	fDev = (shakeMean.lincurve(instrument[\calibrationVals][\shakeThresh][1], instrument[\calibrationVals][\shakeMax][1], 1, 36.midiratio, -2, \min));
+				// 	// speed = LagUD.kr(gyro.abs.mean.lincurve(0, 10, 0.5, 2, -4), 2, 2);
+				//
+				// 	// fDev.round(0.1).poll(label: "dev");					// partials amp modulation
+				// 	// aMod = LFNoise2.kr(speed.dup(numPartials)).range(aDev, aDev.reciprocal) * aPartials;
+				//
+				// 	// partials freq modulation
+				// 	fMod = LFNoise2.kr(LFNoise1.kr(5).range(0.5, 2).dup(numPartials)).range(fDev, fDev.reciprocal) * fPartials;
+				//
+				// 	// Out.kr(instrument[\busSynth]["partialsAmod"], aMod);
+				// 	Out.kr(instrument[\busSynth]["partialsFmod"], fMod);
+				// }.play(instrument[\mappingGrp]);
 
 
 
 				// Mapping for timbre parameters
 				{
-					//
-					var gyro, switchPos, switchNeg, locking, latch;
-					var thresh = [[4, 3, 3], [5, 4, 4]], ceiling = [10, 6, 8];
-					var trig, selector = 0;
-					var preset, base = 0, numParams, params = instrument[\timbre][\p1bell];
-					// var lag = Array.fill(48, {1.0.rrand(2.0)});
-					var lag, curv;
-					// FLICK VERSION
-					// gyroX values are read from control busses
-					// selector is calculated to read the preset buffer \bufPreset
+					// safer version for flicking timbre presets
+					var gyro;
+					var switchPos, switchNeg;
+					var posTrig, negTrig;
+					var selector;
+					var cooldown = 0.99;
 
-					// // 1st step is to read gyro values around x-axis
+					var trig;
+
+					var preset, base = 0;
+					var numParams, latched, params;
+					var lag, curv;
+					var rqCurrent, rqTarget, compensationFactor, ampMatCompensated; // rq vs ampMat safety addition
+
+					// 1st step is to read gyro values around x-axis
 					gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 1);
 
-					// temporary switch (Schmidt trigger)
-					// PAS SÛR DE GARDER le trigger temporaire
-					// +1
-					// lag to slow back down???
+					// FLICK DETECTION
+					// hysteresis
 					switchPos = Schmidt.kr(gyro, 5, 10);
-					// switchPos = Schmidt.kr(gyro, 4, 5).poll(label: "switchPos");
-					// +1 when neg
-					switchNeg = Schmidt.kr(gyro.neg, -5.neg, -10.neg);
-					// switchNeg = Schmidt.kr(gyro.neg, -4.neg, -5.neg).poll(label: "switchNeg");
+					switchNeg = Schmidt.kr(gyro.neg, 5, 10);
 
-					// trigger counter update
-					// PulseCount.kr(HPZ1.kr(switchPos) > 0).poll(label: "went up");
-					// PulseCount.kr(HPZ1.kr(switchNeg) > 0).poll(label: "went down");
+					// rising edge detection
+					posTrig = (HPZ1.kr(switchPos) > 0);
+					negTrig = (HPZ1.kr(switchNeg) > 0);
 
-					// calculate selector (timbre preset number)
-					selector = (
-						PulseCount.kr(HPZ1.kr(switchPos) > 0) - PulseCount.kr(HPZ1.kr(switchNeg) > 0)
-					);
-					selector = (selector + 1) % 3;
-					// selector.poll;
+					// debounce prevents multiple triggers from noisy motion
+					posTrig = Trig1.kr(posTrig, cooldown);
+					negTrig = Trig1.kr(negTrig, cooldown);
 
-					// check if the preset selector changed value
+					//
+					// stable selector
+					selector = PulseCount.kr(posTrig) - PulseCount.kr(negTrig);
+
+					// wrap between 0, 1, 2
+					selector = selector.wrap(0, 3);
+
+					// PARAMETER READING
 					// Impulse.kr(0) plays a single impulse as initial trigger
 					trig = Changed.kr(selector) + Impulse.kr(0);
+
 					numParams = instrument[\busSynth]["timbre"].numChannels;
-					lag = Array.fill(numParams, {1.0.rrand(3.0)});
-					curv = [-4.0] ++ Array.fill(numParams - 1, {-4.0.rrand(4.0)});
+
+					// calculate an array of different lags
+					// force rq and ampMat on same lag
+					lag = Array.fill(numParams, { |i|
+						if (i == 1) { 2.0 } // fixed lag duration for rq
+						{
+							if (i == 2) { 2.0 } // fixed lag duration for ampMat
+							{ 0.5.rrand(2.0) } // random lags
+						}
+					});
+
+					// curv = [-4.0] ++ Array.fill(numParams - 1, {-4.0.rrand(4.0)});
+					curv = Array.fill(numParams, { |i|
+						if (i == 1) { 0 } // linear lag for rq
+						{
+							if (i == 2) { 0 } // linear lag for ampMat
+							{ -4.0.rrand(4.0) }
+						}
+					});
 
 					// position to read from in the buffer
 					// reminder: timbre presets are loaded in alphabetical order in the buffer
 					base = selector * numParams;
 
-					// Latch to the new values, with a lag COMMENT MAPPER LA VALEUR DE LAG
-					params = VarLag.kr(
-						Array.fill(
-							numParams, {
-								arg i;
-								Latch.kr(
-									BufRd.kr(1, instrument[\bufPreset], base + i),
-									trig
-								)
-						}), lag,
-						curvature: curv,
-						// warp: \sin
-					);
+					// read + latch
+					latched = Array.fill(numParams, { |i|
+						Latch.kr(
+							BufRd.kr(
+								1,
+								instrument[\bufPreset],
+								base + i
+							),
+							trig
+						)
+					});
+
+					// varlag smoothing
+					params = VarLag.kr(latched, lag, curvature: curv); 	// warp optional
+
+					// dynamic correction of ampMat vs rq
+
+					// rq target value
+					rqTarget = latched[1];
+					// current value from Varlag
+					rqCurrent = params[1];
+
+					// calculate compensation for ampmat current value
+					compensationFactor = (rqTarget / rqCurrent.max(1e-4)).sqrt.min(1.0);
+					ampMatCompensated = params[2] * compensationFactor;
+
+					// additional safety
+					params[2] = ampMatCompensated.clip(0, 20.dbamp);
+
 					Out.kr(instrument[\busSynth]["timbre"], params);
 
+					// Send preset number to language at each change
+					SendReply.kr(Changed.kr(selector), '/presetChange', selector);
 					// also write the preset number on its control bus
 					Out.kr(instrument[\busSynth]["presetSel"], selector);
 
@@ -1034,11 +1073,11 @@
 						synth.map(\ampMat,
 							instrument[\busSynth]["timbre"].subBus(2)); // 1 channel
 						synth.map(\freqMuls,
-							// instrument[\busSynth]["timbre"].subBus(3, instrument[\numPartials])); // n channels
-							instrument[\busSynth]["partialsFmod"]); // n channels
+							instrument[\busSynth]["timbre"].subBus(3, instrument[\numPartials])); // n channels
+						// instrument[\busSynth]["partialsFmod"]); // n channels
 						synth.map(\amps,
 							instrument[\busSynth]["timbre"].subBus(instrument[\numPartials] + 3, instrument[\numPartials])); // n channels
-							// instrument[\busSynth]["partialsAmod"], instrument[\numPartials]); // n channels
+						// instrument[\busSynth]["partialsAmod"], instrument[\numPartials]); // n channels
 						synth.map(\timeScale,
 							instrument[\busSynth]["timbre"].subBus(2 * instrument[\numPartials] + 3, instrument[\numPartials])); // n channels
 
@@ -1097,7 +1136,12 @@
 
 			}, interface ++ "/raw/capsense", recvPort: port);
 
-
+			// Post the preset at each change
+			OSCdef(\presetChange, { |msg|
+				var presetNum = msg[3].asInteger;
+				var presetName = instrument[\sortedTimbre][presetNum];
+				(">>> Preset changed to: " ++ presetName ++ " (" ++ presetNum ++ ")").postln;
+			}, '/presetChange');
 
 
 

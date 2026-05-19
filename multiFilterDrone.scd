@@ -561,8 +561,8 @@
 
 					numParams = instrument[\busSynth]["timbre"].numChannels;
 
-					// randomized smoothing MODIFY???
-					// force rq and ampMAt on same lag
+					// calculate an array of different lags
+					// force rq and ampMat on same lag
 					lag = Array.fill(numParams, { |i|
 						if (i == 1) { 2.0 } // fixed lag duration for rq
 						{
@@ -583,7 +583,7 @@
 					// base position in preset buffer
 					base = selector * numParams;
 
-					// read + latch + smooth parameters
+					// read + latch
 					latched = Array.fill(numParams, { |i|
 						Latch.kr(
 							BufRd.kr(

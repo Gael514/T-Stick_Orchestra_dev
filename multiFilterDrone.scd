@@ -526,9 +526,9 @@
 					var trig;
 
 					var preset, base = 0;
-					var numParams, params;
+					var numParams, latched, params;
 					var lag, curv;
-
+					var rqCurrent, rqTarget, compensationFactor, ampMatCompensated; // rq vs ampMat safety addition
 
 					// gyro input
 					gyro = In.kr(
@@ -559,35 +559,58 @@
 					// PARAMETER READING
 					trig = Changed.kr(selector) + Impulse.kr(0);
 
-					// selector.poll(label: "preset: ");
-
 					numParams = instrument[\busSynth]["timbre"].numChannels;
 
 					// randomized smoothing MODIFY???
-					lag = Array.fill(numParams, {0.5.rrand(2.0)});
-					curv = [-4.0] ++ Array.fill(numParams - 1, {-4.0.rrand(4.0)});
+					// force rq and ampMAt on same lag
+					lag = Array.fill(numParams, { |i|
+						if (i == 1) { 2.0 } // fixed lag duration for rq
+						{
+							if (i == 2) { 2.0 } // fixed lag duration for ampMat
+							{ 0.5.rrand(2.0) } // random lags
+						}
+					});
+
+					// curv = [-4.0] ++ Array.fill(numParams - 1, {-4.0.rrand(4.0)});
+					curv = Array.fill(numParams, { |i|
+						if (i == 1) { 0 } // linear lag for rq
+						{
+							if (i == 2) { 0 } // linear lag for ampMat
+							{ -4.0.rrand(4.0) }
+						}
+					});
 
 					// base position in preset buffer
 					base = selector * numParams;
 
 					// read + latch + smooth parameters
-					params = VarLag.kr(
+					latched = Array.fill(numParams, { |i|
+						Latch.kr(
+							BufRd.kr(
+								1,
+								instrument[\bufPreset],
+								base + i
+							),
+							trig
+						)
+					});
 
-						Array.fill(numParams, { |i|
+					// varlag smoothing
+					params = VarLag.kr(latched, lag, curvature: curv); 	// warp optional
 
-							Latch.kr(
-								BufRd.kr(
-									1,
-									instrument[\bufPreset],
-									base + i
-								),
-								trig
-							)
-						}),
-						lag,
-						curvature: curv
-						// warp option
-					);
+					// dynamic correction of ampMat vs rq
+
+					// rq target value
+					rqTarget = latched[1];
+					// current value from Varlag
+					rqCurrent = params[1];
+
+					// calculate compensation for ampmat current value
+					compensationFactor = (rqTarget / rqCurrent.max(1e-4)).sqrt.min(1.0);
+					ampMatCompensated = params[2] * compensationFactor;
+
+					// additional safety
+					params[2] = ampMatCompensated.clip(0, 20.dbamp);
 
 					// OUTPUTS
 					// params[0..2].poll;
@@ -1148,7 +1171,7 @@
 							instrument[\busSynth]["timbre"].subBus(2)); // 1 channel
 						synth.map(\freqMuls,
 							instrument[\busSynth]["timbre"].subBus(3, instrument[\numPartials])); // n channels
-							// instrument[\busSynth]["partialsFmod"]); // n channels
+						// instrument[\busSynth]["partialsFmod"]); // n channels
 						synth.map(\amps,
 							instrument[\busSynth]["timbre"].subBus(instrument[\numPartials] + 3, instrument[\numPartials])); // n channels
 						// instrument[\busSynth]["partialsAmod"], instrument[\numPartials]); // n channels

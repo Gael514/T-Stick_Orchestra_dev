@@ -57,7 +57,7 @@
 		// timbre presets
 		// [harmo, rq, ampMat, freqMuls..., amps..., timeScale...]
 		instrument.add(\timbre -> Dictionary.newFrom([
-			\p2bell,
+			\p1bell,
 			[
 				1.0, 0.005, 20.dbamp,
 				[1.0, 1.0, 0.844, 0.750, 0.826, 1.011, 1.228, 1.366, 1.504, 1.640],
@@ -71,7 +71,7 @@
 			// 	[0.4, 1.0,   0.6, 0.4,   0.9,   0.8, 0.75,  0.5,   0.3, 0.2, 0.15, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp],
 			// 	Array.fill(instrument[\numPartials], 1.0)
 			// ].flat,
-			\p1drone,
+			\p2drone,
 			[
 				2.05, 0.050, 6.dbamp,
 				Array.rand(instrument[\numPartials], 0.99, 1.01),
@@ -99,11 +99,12 @@
 			// 	Array.fill(instrument[\numPartials], 1).normalizeSum,
 			// 	Array.fill(instrument[\numPartials], 1.0)
 			// ].flat,
-			\p3sine,
+			\p3prime,
 			[
-				1.0, 0.01, 10.dbamp,
-				[1.0, 1.0, 0.844, 0.750, 0.826, 1.011, 1.228, 1.366, 1.504, 1.640],
-				[1.0, 1.0, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp],
+				1.0, 0.005, 10.dbamp,
+				// [1.0, 1.0625, 1.1875, 1.25, 1.375, 1.4375, 1.228, 1.366, 1.504, 1.640],
+				[1.0, 0.63, 0.58, 0.75, 1.1, 0.96, 1.228, 1.366, 1.504, 1.640],
+				[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp].normalizeSum,
 				Array.fill(instrument[\numPartials], 1.0)
 			].flat,
 			// \stonePerc,
@@ -165,12 +166,13 @@
 			["dustDens"      ,                                [ 50000 ], "mapped"],
 			["dustAmp"       ,                              [ 0.dbamp ], "mapped"],
 			["vibratoStrips" ,                         Array.fill(7, 0), "mapped"],
-			["vibrato"       ,                         Array.fill(6, 1), "mapped"]
+			["vibrato"       ,                         Array.fill(6, 1), "mapped"],
+			["presetChanging",                                    [ 0 ], "mapped"]  // 1 during preset transition
 		]);
 
 
 		// 6 notes: 1 octave of minor penta scale
-		instrument.add(\minorPenta -> (440 * [1, 6/5, 4/3, 3/2, 7/4, 2]));
+		instrument.add(\minorPenta -> (220 * [1, 6/5, 4/3, 3/2, 7/4, 2]));
 
 		// note state: noteOn/noteOff
 		instrument.add(\noteState -> Array.fill(6, 0));
@@ -435,7 +437,16 @@
 					// modU.poll;
 					// mod.poll;
 					// write on control busses
-					Out.kr(instrument[\busSynth]["vibrato"], mod);
+					// Out.kr(instrument[\busSynth]["vibrato"], mod);
+					// freeze vibrato (fDev = 1.0) during preset transitions
+
+					// presetChanging = 1 during transition, 0 otherwise
+					Out.kr(instrument[\busSynth]["vibrato"],
+						Select.kr(
+							In.kr(instrument[\busSynth]["presetChanging"]),
+							[mod, DC.kr(1.0)]
+						)
+					);
 				}.play(instrument[\mappingGrp]);
 
 				{
@@ -586,6 +597,10 @@
 					params[2] = ampMatCompensated.clip(0, 20.dbamp);
 
 					Out.kr(instrument[\busSynth]["timbre"], params);
+
+					// Signal that a preset change is in progress for 2 seconds
+					// used to freeze vibrato during transition
+					Out.kr(instrument[\busSynth]["presetChanging"], Trig1.kr(Changed.kr(selector), 2.0));
 
 					// Send preset number to language at each change
 					SendReply.kr(Changed.kr(selector), '/presetChange', selector);
@@ -875,6 +890,8 @@
 
 				// create an array for note volume (average of 3 )
 				noteVolume = normTouch[29..12].clump(3).collect{|triplet| triplet.mean};
+				// normTouch.round(0.1).postln;
+				// noteVolume.round(0.1).postln;
 				// noteVolume.round(0.1).postln;
 
 				// every third strip from number 12 is reserved for vibrato
@@ -960,7 +977,8 @@
 				// dustAmp included for loudness correction
 				// noteAmp = noteVal.lincurve(0.0, 0.7, -80, 0, 2, \minmax).dbamp;
 				// noteAmp = noteVolume.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp * instrument[\noteComp].(instrument[\minorPenta] * 2.pow(instrument[\synthOct])); // added note loudness compensation
-				noteAmp = noteVal.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp; // remove loudness compensation
+				noteAmp = noteVolume.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp;
+				// noteAmp = noteVal.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp; // remove loudness compensation
 
 				// noteAmp = noteDB * dustAmp;
 				// [acssk[0], dustDens].postln;
@@ -1009,7 +1027,7 @@
 					// check if ctrl area sustained and note on
 					// or control area on and note sustained
 					if(( (noteOn[i] == true).and(acssk[0] > 0) ).or( (noteVal[i] > instrument[\noteThresh]).and(ctrlOn == true) ), {
-						(noteVal[i].round(0.01) + "trigged").postln;
+						// (noteVal[i].round(0.01) + "trigged").postln;
 						("octave " ++ instrument[\synthOct]).postln; // REMOVE!!!!
 
 						// wrap synth ID allowed range
@@ -1053,7 +1071,7 @@
 						instrument[\synthIndex] = instrument[\synthIndex] + 1;
 						instrument[\prevGrp] = targetGrpIndex;
 
-						("Note: " ++ instrument[\minorPenta][i].round(0.1) ++ " Hz").postln;
+						("Note: " ++ (instrument[\minorPenta][i].round(0.1) * 2.pow(instrument[\synthOct])) ++ " Hz").postln;
 						// ("Attack: " ++ capsAtk[i] ++ " s").postln;
 
 						// map \amp to control busses
@@ -1106,7 +1124,7 @@
 						// reads amp values for each note
 						// update release times \rels
 						// capsRel = instrument[\busSynth]["amp"].subBus(i).getSynchronous().lincurve(0, 1, 2, 6, 4);
-						capsRel = noteVal[i].lincurve(0, 1, 2, 6, 4);
+						capsRel = noteVolume[i].lincurve(0, 1, 2, 6, 4);
 						("Release duration " ++ capsRel.round(0.01)).postln;
 						synth.set(\rels, capsRel * Array.fill(instrument[\numPartials], {1.33.rrand(1.33.reciprocal)}));
 						//
@@ -1200,18 +1218,18 @@
 			sigFilt = Mix.new(
 				BPF.ar(
 					sigMat,
-					Array.series(
+					(Array.series(
 						// frequencies
 						instrument[\numPartials],
 						freq,
 						freq * harmo
-					) * \freqMuls.kr( Array.fill(instrument[\numPartials], 1)) * fDev,
+					) * \freqMuls.kr( Array.fill(instrument[\numPartials], 1)) * fDev).clip(20, 20000),
 					rq,
 					\amps.kr( Array.fill(instrument[\numPartials], 1/instrument[\numPartials]) ) * ampMat
 				) * env
 			); //rq multiplié par amps (ou autre Array)
 
-			sigFilt = LPF.ar(sigFilt, 0.5*freqMax);
+			sigFilt = LPF.ar(sigFilt, 0.5 * Lag.kr(freqMax, 0.5));
 			// freqMax.poll;
 
 			// sigFilt = BLowPass.ar(sigFilt, 0.5*freqMax, 0.3); // RETRAVAILLER!!!

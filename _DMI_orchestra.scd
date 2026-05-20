@@ -32,7 +32,7 @@
 	// var outDevice = "ASIO : AudioBox ASIO Driver";
 	// var outDevice = "ASIO : MOTU M Series";
 	var numInputBusChannels = 2;
-	var numOutputBusChannels = 2; // MAKE SURE the nb of channels matches the configuration
+	var numOutputBusChannels = 6; // MAKE SURE the nb of channels matches the configuration
 	var sampleRate = 48000;
 
 	// Main Volume in dBFS (may be adjusted in volume GUI)
@@ -40,9 +40,9 @@
 
 	// Instruments Definition
 	var instruments = [
-		["TStick_516", 8100, 0, "multiFilterDrone.scd", "stereo"],
+		["TStick_516", 8110, 0, "multiFilterDrone.scd", "stereo"],
 		// ["TStick_514", 8000, 2, "fmSynth.scd", "mono"],
-		// ["TStick_516", 8100, 0, "multiFilterLead.scd", "stereo"],
+		["TStick_516", 8130, 4, "multiFilterLead.scd", "stereo"],
 	].collect{
 		arg item, i;
 		Dictionary.newFrom([\name, item[0], \port, item[1], \audioOut, item[2], \patch, item[3], \mode, item[4]]);

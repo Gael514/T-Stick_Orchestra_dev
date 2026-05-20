@@ -1150,7 +1150,7 @@
 						instrument[\synthIndex] = instrument[\synthIndex] + 1;
 						instrument[\prevGrp] = targetGrpIndex;
 
-						("Note: " ++ instrument[\minorPenta][i].round(0.1) ++ " Hz").postln;
+						("Note: " ++ (instrument[\minorPenta][i].round(0.1) * 2.pow(instrument[\synthOct])) ++ " Hz").postln;
 						// ("Attack: " ++ capsAtk[i] ++ " s").postln;
 
 						// map \amp to control busses
@@ -1304,12 +1304,12 @@
 			sigFilt = Mix.new(
 				BPF.ar(
 					sigMat,
-					Array.series(
+					(Array.series(
 						// frequencies
 						instrument[\numPartials],
 						freq,
 						freq * harmo
-					) * \freqMuls.kr( Array.fill(instrument[\numPartials], 1)) * fDev,
+					) * \freqMuls.kr( Array.fill(instrument[\numPartials], 1)) * fDev).clip(20, 20000),
 					rq,
 					\amps.kr( Array.fill(instrument[\numPartials], 1/instrument[\numPartials]) ) * ampMat
 				) * env

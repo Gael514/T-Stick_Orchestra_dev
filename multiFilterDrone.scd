@@ -756,7 +756,7 @@
 					cutoffRatio = mvt.lincurve(0, 5, hiPartialRatio, 1.0, -6, \minmax);
 
 					// smooth : fast response going down, slow coming back up
-					cutoffRatio = LagUD.kr(cutoffRatio, 1.0, 2.5);
+					cutoffRatio = LagUD.kr(cutoffRatio, 10, 1);
 
 					// resonance modulating with movement
 					resonance = LFNoise2.kr(1.0).range(mvt.lincurve(0, 5, 0.8, 0.3), 0.8);

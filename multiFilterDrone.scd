@@ -52,7 +52,7 @@
 		]);
 
 		// Number of partials
-		instrument.add(\numPartials -> 10);
+		instrument.add(\numPartials -> 15);
 
 		// timbre presets
 		// [harmo, rq, ampMat, freqMuls..., amps..., timeScale...]
@@ -126,6 +126,7 @@
 				) * instrument[\timbre][name].copyRange(3, 2 + instrument[\numPartials])
 			).maxItem;
 		});
+		// instrument[\timbreHiPartials].postln;
 
 		// List of sound synthesis control parameters [, [intial values], mapped or not]
 		instrument.add(\synthParam -> [
@@ -159,6 +160,8 @@
 			["dustAmp"       ,                              [ 0.dbamp ], "mapped"], // USED???
 			["vibratoStrips" ,                         Array.fill(7, 0), "mapped"],
 			["vibrato"       ,                         Array.fill(6, 1), "mapped"],
+			["lpfCutoff"     ,        [instrument[\timbreHiPartials][0]], "mapped"], // LPF cutoff ratio
+			["lpfRes"     ,                                     [0.8], "mapped"], // LPF cutoff ratio
 			// ["loudness"       ,                         [0, 0], "mapped"],
 		]);
 
@@ -397,7 +400,7 @@
 					rq = In.kr(instrument[\busSynth]["timbre"].subBus(1), 1);
 
 					// map FSR values to rq modulation coefficient
-					rqMod = fsr.lincurve(instrument[\calibrationVals][\fsr][0] * 1.2, instrument[\calibrationVals][\fsr][1], 1, 10, -2, \min) * rq;
+					rqMod = fsr.lincurve(instrument[\calibrationVals][\fsr][0] * 1.2, instrument[\calibrationVals][\fsr][1], 1, 5, -2, \min) * rq;
 
 					// REQUIRES AMPLITUDE LIMITATION???
 
@@ -733,6 +736,36 @@
 				// 	0.poll(label:"---------------------");
 				// 	}.play(instrument[\fxGrp]);
 				// );
+
+				{
+					// LFP sweep controlled by gyro mean magnitude
+					var gyro, mvt, cutoffRatio, hiPartialRatio, preset, resonance;
+
+					gyro   = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 3);
+					preset = In.kr(instrument[\busSynth]["presetSel"].index, 1);
+
+					// magnitude of movement — median to remove spikes
+					mvt = Median.kr(15, gyro.abs.mean);
+
+					// select highest partial ratio for current preset
+					hiPartialRatio = Select.kr(preset, instrument[\timbreHiPartials]);
+
+					// map mvt to cutoff ratio
+					// mvt=0  -> cutoffRatio = hiPartialRatio (fully open)
+					// mvt=5+ -> cutoffRatio = 1.0 (down to fundamental)
+					cutoffRatio = mvt.lincurve(0, 5, hiPartialRatio, 1.0, -6, \minmax);
+
+					// smooth : fast response going down, slow coming back up
+					cutoffRatio = LagUD.kr(cutoffRatio, 1.0, 2.5);
+
+					// resonance modulating with movement
+					resonance = LFNoise2.kr(1.0).range(mvt.lincurve(0, 5, 0.8, 0.3), 0.8);
+
+					// cutoffRatio.poll;
+
+					Out.kr(instrument[\busSynth]["lpfCutoff"], cutoffRatio);
+					Out.kr(instrument[\busSynth]["lpfRes"], resonance);
+				}.play(instrument[\mappingGrp])
 			})
 		});
 
@@ -1181,6 +1214,10 @@
 						// map high partial modulation busses
 						// synth.map(\hiPartialRatio, instrument[\busSynth]["hiPartialsMod"].subBus(i));
 						// UNPLUGGED UNTIUL LOUDNESS CORRETION WORKS!!!
+
+						// map LPF cutoff ratio
+						synth.map(\lpfCutoff, instrument[\busSynth]["lpfCutoff"]);
+						synth.map(\lpfRes, instrument[\busSynth]["lpfRes"]);
 					}
 					,{
 						//
@@ -1282,7 +1319,7 @@
 
 		// Filter SynthDef
 		~synthDefMaker.(\multiFiltReson, {
-			arg out=0, freq=220, fDev=1.0, harmo=1.0, rq=0.1, atk=0.1, decay=0.1, sus=0.5, ampMat=1.0, envSel=0, amp=0.7, gate=1, pos=0.0, dustDens=5000, dustDev=0.5, fFundRatio = 0.5, hiPartialRatio = 50, loDev = 1, hiDev = 1, compTh = -18.dbamp, compR = 1/3;
+			arg out=0, freq=220, fDev=1.0, harmo=1.0, rq=0.1, atk=0.1, decay=0.1, sus=0.5, ampMat=1.0, envSel=0, amp=0.7, gate=1, pos=0.0, dustDens=5000, dustDev=0.5, fFundRatio = 0.5, hiPartialRatio = 50, loDev = 1, hiDev = 1, compTh = -18.dbamp, compR = 1/3, lpfCutoff = 11.8, lpfRes = 0.8;
 			var envT, envN, env, sigMat, sigFilt, freqMax, peak, pan, sigComp;
 
 			// envT = EnvGen.kr(Env.asr(atk, 1.0, \rels.kr( Array.fill(~numPartials, 1) )), gate); // plusieurs gates????
@@ -1316,8 +1353,9 @@
 			); //rq multiplié par amps (ou autre Array)
 
 			sigFilt = LPF.ar(sigFilt, 0.5 * Lag.kr(freqMax, 0.5));
-			// sigFilt = BLowPass.ar(sigFilt, 0.5*freqMax, 0.3); // RETRAVAILLER!!!
-			// sigFilt = BLowPass.ar(sigFilt, 0.5*freqMax, 2); // RETRAVAILLER!!!
+
+			// sweepable LPF
+			sigFilt = RLPF.ar(sigFilt, (freq * lpfCutoff).clip(freq, 20000), lpfRes);
 
 			// LeakDC added for security TO BE TESTED
 			sigFilt = LeakDC.ar(sigFilt, 0.995);

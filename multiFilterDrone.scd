@@ -36,7 +36,7 @@
 			["/instrument/touch/bottom"      ,       1,         ],
 			["/instrument/touch/discrete"    ,      30,         ],
 			["/instrument/jabxyz"            ,       3,         ],
-			["/instrument/brush"             ,       1, "mapped"],
+			["/instrument/brush"             ,       1,         ],
 			["/instrument/multibrush"        ,       4,         ],
 			["/instrument/rub"               ,       1,         ],
 			["/instrument/multirub"          ,       4,         ],
@@ -59,7 +59,7 @@
 		instrument.add(\timbre -> Dictionary.newFrom([
 			\p1nuage,
 			[
-				1.2, 0.01, 10.dbamp,
+				1.2, 0.005, 20.dbamp,
 				Array.rand(instrument[\numPartials], 0.99, 1.01),
 				Array.geom(instrument[\numPartials], 1.0, 0.7).normalizeSum,
 				Array.fill(instrument[\numPartials], 1.0)
@@ -73,7 +73,7 @@
 			// ].flat,
 			\p2rumble,
 			[
-				0.01, 0.200, 10.dbamp,
+				0.01, 0.200, 20.dbamp,
 				// ([1] ++ Array.rand(instrument[\numPartials]-1, -3, 3).midiratio) * 1, // RETRAVILLER
 				([4] ++ Array.rand(instrument[\numPartials]-1, -3, 3).midiratio) * 1, // RETRAVILLER
 				Array.geom(instrument[\numPartials], 1.0, 0.95).normalizeSum,
@@ -81,7 +81,7 @@
 			].flat,
 			\p3crackle, // formerly rumblebis
 			[
-				2.05, 0.050, -6.dbamp,
+				2.05, 0.050, 0.dbamp,
 				[1] ++ Array.rand(instrument[\numPartials]-1, -3, 3).midiratio,
 				Array.geom(instrument[\numPartials], 1.0, 0.95).normalizeSum,
 				Array.fill(instrument[\numPartials], 1.0)
@@ -203,8 +203,8 @@
 		// Dictionnary containing calibration results
 		instrument.add(\calibrationVals -> Dictionary.with(*[
 			\fsr -> [690, 2800],
-			\shakeThresh -> [0, 2.5],
-			\shakeMax -> [0, 5]
+			\shakeThresh -> [0.1, 2.5],
+			\shakeMax -> [0.1, 4]
 		]));
 		//
 
@@ -377,21 +377,6 @@
 		instrument.add(\makeBusMappings -> {
 			s.bind({
 				instrument.add(\mappingGrp -> Group.new);
-				// {
-				// 	// mapping for Synth parameter dustDens & dustAmp (amp correction)
-				// 	//
-				// 	var fsr, dens, dustAmp;
-				// 	fsr = In.kr(instrument[\busDmi][interface ++ "/raw/fsr"], 1);
-				// 	// map FSR values to dust density
-				// 	// dens = fsr.lincurve(0, 3000, 20000, 5, -10);
-				// 	dens = fsr.lincurve(1000, 4000, 5, 20000, 4);
-				// 	// map density to an amplitude correction
-				// 	dustAmp = dens.lincurve(5, 20000, 30.dbamp, -10.dbamp);
-				// 	// dens.poll;
-				// 	Out.kr(instrument[\busSynth]["dustDens"], dens);
-				// 	Out.kr(instrument[\busSynth]["dustAmp"], dustAmp);
-				// }.play(instrument[\mappingGrp]);
-
 				{
 					// mapping for rq modulation
 					//
@@ -400,125 +385,14 @@
 					rq = In.kr(instrument[\busSynth]["timbre"].subBus(1), 1);
 
 					// map FSR values to rq modulation coefficient
-					rqMod = fsr.lincurve(instrument[\calibrationVals][\fsr][0] * 1.2, instrument[\calibrationVals][\fsr][1], 1, 5, -2, \min) * rq;
-
+					rqMod = fsr.lincurve(instrument[\calibrationVals][\fsr][1] * 0.33, instrument[\calibrationVals][\fsr][1], 1, 5, -2, \min) * rq;
+					// rqMod.poll;
 					// REQUIRES AMPLITUDE LIMITATION???
 
 					Out.kr(instrument[\busSynth]["rqMod"], rqMod);
 				}.play(instrument[\mappingGrp]);
 
-				// {
-				// 	// REVIST BOF map to shake???
-				// 	// mapping for partials modulation
-				// 	//
-				// 	var aMod, fMod, shake, shakeMean, aDev, fDev, speed, aPartials, fPartials, numPartials = instrument[\numPartials], oct;
-				// 	shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).mean;
-				//
-				// 	// read fMuls on timbre control bus
-				// 	fPartials = In.kr(instrument[\busSynth]["timbre"].subBus(3, numPartials), numPartials);
-				// 	// read amps on timbre control bus
-				// 	// aPartials = In.kr(instrument[\busSynth]["timbre"].subBus(numPartials + 3, numPartials), numPartials);
-				//
-				// 	// Running average over 60 control cycles
-				// 	// OSC messages received at about 125 Hz
-				// 	// Control block size: 64 samples -> 750 Hz (SR = 48 kHz)
-				// 	// 60 cycles ~ 10 OSC values
-				// 	shakeMean = RunningSum.kr(shake, 60) * (60.reciprocal);
-				// 	// shakeMean.round(0.1).poll(label: "shake");
-				//
-				// 	// aDev = (shake.mean.linlin(-5, 5, -10, 10, nil)).dbamp;
-				// 	// Partial frequency deviation (for ref FM patch, max dev 3)
-				// 	// fDev = (shakeMean.lincurve(instrument[\calibrationVals][\shakeThresh][1] * 0.8, instrument[\calibrationVals][\shakeMax][1], 1, 12.midiratio * 2.pow(2 - instrument[\synthOct]), -4, \min));
-				// 	fDev = (shakeMean.lincurve(instrument[\calibrationVals][\shakeThresh][1] * 0.8, instrument[\calibrationVals][\shakeMax][1], 1, 12.midiratio, -4, \minmax));
-				// 	fDev = LagUD.kr(fDev, 0.5, 2.0);
-				// 	// fDev.poll;
-				// 	// fDev.round(0.1).poll(label: "dev");
-				// 	// partials amp modulation
-				// 	// aMod = LFNoise2.kr(speed.dup(numPartials)).range(aDev, aDev.reciprocal) * aPartials;
-				//
-				// 	// partials freq modulation
-				// 	// fMod = LFNoise0.kr(LFNoise1.kr(5).range(0.5, 2).dup(numPartials)).range(fDev, fDev.reciprocal) * fPartials;
-				// 	fMod = Lag.kr(LFNoise2.kr(LFNoise1.kr(5).range(0.5, 2).dup(numPartials)).range(fDev, fDev.reciprocal) * fPartials, 0.2);
-				//
-				// 	// Out.kr(instrument[\busSynth]["partialsAmod"], aMod);
-				// 	Out.kr(instrument[\busSynth]["partialsFmod"], fMod);
-				// }.play(instrument[\mappingGrp]);
-
-
-
-				// Mapping for timbre parameters
-				/*{
-				//
-				var gyro, switchPos, switchNeg, locking, latch;
-				var thresh = [[4, 3, 3], [5, 4, 4]], ceiling = [10, 6, 8];
-				var trig, selector = 0;
-				var preset, base = 0, numParams, params = instrument[\timbre][\p1bell];
-				// var lag = Array.fill(48, {1.0.rrand(2.0)});
-				var lag, curv;
-
-				// FLICK VERSION
-				// gyroX values are read from control busses
-				// selector is calculated to read the preset buffer \bufPreset
-
-				// // 1st step is to read gyro values around x-axis
-				gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 1);
-
-				// temporary switch (Schmidt trigger)
-				// PAS SÛR DE GARDER le trigger temporaire
-				// +1
-				// lag to slow back down???
-				switchPos = Schmidt.kr(gyro, 5, 10);
-				// switchPos = Schmidt.kr(gyro, 4, 5).poll(label: "switchPos");
-				// +1 when neg
-				switchNeg = Schmidt.kr(gyro.neg, -5.neg, -10.neg);
-				// switchNeg = Schmidt.kr(gyro.neg, -4.neg, -5.neg).poll(label: "switchNeg");
-
-				// trigger counter update
-				// PulseCount.kr(HPZ1.kr(switchPos) > 0).poll(label: "went up");
-				// PulseCount.kr(HPZ1.kr(switchNeg) > 0).poll(label: "went down");
-
-				// calculate selector (timbre preset number)
-				selector = (
-				PulseCount.kr(HPZ1.kr(switchPos) > 0) - PulseCount.kr(HPZ1.kr(switchNeg) > 0)
-				);
-				selector = (selector + 1) % 3;
-				// selector.poll;
-
-				// check if the preset selector changed value
-				// Impulse.kr(0) plays a single impulse as initial trigger
-				trig = Changed.kr(selector) + Impulse.kr(0);
-				numParams = instrument[\busSynth]["timbre"].numChannels;
-				lag = Array.fill(numParams, {0.5.rrand(2.0)});
-				curv = [-4.0] ++ Array.fill(numParams - 1, {-4.0.rrand(4.0)});
-				// lag.poll(label:"lag");
-				// lag = LFNoise1.kr(0.5!numParams).range(0.5, 2.0);
-				// lag.poll;
-				// position to read from in the buffer
-				// reminder: timbre presets are loaded in alphabetical order in the buffer
-				base = selector * numParams;
-				// base.poll;
-
-				// Latch to the new values, with a lag COMMENT MAPPER LA VALEUR DE LAG
-				params = VarLag.kr(
-				Array.fill(
-				numParams, {
-				arg i;
-				Latch.kr(
-				BufRd.kr(1, instrument[\bufPreset], base + i),
-				trig
-				)
-				}), lag,
-				curvature: curv,
-				// warp: \sin
-				);
-				Out.kr(instrument[\busSynth]["timbre"], params);
-
-				// also write the preset number on its control bus
-				Out.kr(instrument[\busSynth]["presetSel"], selector);
-
-				}.play(instrument[\mappingGrp]);*/
-
-				// ALTENATIVE FOR FLICK
+				// flick gesture & preset switch
 				{
 					var gyro;
 					var switchPos, switchNeg;
@@ -622,85 +496,11 @@
 					Out.kr(instrument[\busSynth]["timbre"], params);
 
 					// Send preset number to language at each change
-					SendReply.kr(Changed.kr(selector), '/presetChange', selector);
+					SendReply.kr(Changed.kr(selector), '/' ++ interface ++ '/' ++ port ++ '/presetChange', selector);
 					// also write the preset number on its control bus
 					Out.kr(instrument[\busSynth]["presetSel"], selector);
 
 				}.play(instrument[\mappingGrp]);
-
-				//
-				// Mapping of gyro to mid-shelf filter frequencies
-				//
-				instrument.add(\gyroToMidShelf -> {
-					var hiPartialRatio = instrument[\timbreHiPartials][0];
-					var gyro, preset, mvt, dev, mod;
-					gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 3);
-					preset = In.kr(instrument[\busSynth]["presetSel"].index, 1);
-
-
-
-					// quantity of movement as average of abs values
-					gyro = Median.kr(2001, gyro);
-					mvt = gyro.abs.mean;
-					// use a lpf to smooth (0.5s period averaging) IF NECESSARY
-					// use Median.kr ?
-					// mvt = Median.kr(99, mvt);
-
-					// 1 TESTER AS-IS
-					// 2 AJOUTER Median.kr SI NÉCESSAIRE
-					// 3 OBSERVER SCOPE
-
-					// calculation of the deviation
-					dev = 4 * mvt + 1;
-					// dev.poll(label: "dev");
-
-					// there can be up to 6 synth playing simultaneously
-					//
-					// là je peux écrire des valeurs de modulation
-
-					// je dois réfléchir à QUOI moduler
-					// moduler hiFreq (moduler loFreq revient au même)
-
-					// quand le synth se déclenche, hiFreq est mappé sur le bus du même indice
-					// la valeur de hiFreq dépend du preset de timbre
-					// est-ce possible de calculer hiFreq à partir du dictionnaire \timbre
-
-					// Select highest paretial ratio corresponding to selected timbre preset
-					hiPartialRatio = Select.kr(preset, instrument[\timbreHiPartials]);
-
-					//
-					// INITIALZE SYNTH AT 0.8 * HIPARTIAL
-					// MODULATE UP TO 1.2 * HIPARTIAL
-					// Down to Max(1.5, 0.4*hiPartial)
-					// use fold
-
-					// the synth will modulate the ratios of fundamental frequency and highest partial (arguments )
-					// mod is Array(6)
-					// 1.5 factor to make sure highest partial not attenuated (headroom)
-					// highest partial can only be attenuated
-
-					// utiliser .fold(lo, hi)
-					// folding higher frequency for LPF
-					// make sure it does not filter below 1.5 fundamental frequency
-					// .fold(( 0.4 * hiPartialratio).max(1.5), 1.2 * hiPartialRatio)
-					// folding lower frequency for HPF
-					// .fold(0.7, )
-
-					// modulation value centered around 0.8 * hiPartialRatio
-					mod = (
-						(0.8 * hiPartialRatio) * LFNoise2.kr(LFNoise1.kr(5.dup(6)).range(0.05, 0.5)).range(
-							dev.reciprocal, 1
-						)
-					);
-					// ).fold(1.5, 1.5 * hiPartialRatio);
-					// mod.poll(label: "mod");
-
-					// Add combination with inclination (accX) for
-					// écrire les valeurs de modulation sur des bus dédiés à loFreq et hiFreq pour chaque note possible (params de synthèse)
-
-					Out.kr(instrument[\busSynth]["hiPartialsMod"], mod);
-				}.play(instrument[\mappingGrp]);
-				); //
 
 				//
 				// Mapping of gyro to reverb Synth parameters revMix, revRoom, revDamp
@@ -720,52 +520,90 @@
 					Out.kr(instrument[\busSynth]["revDamp"], mapRevDamp);
 				}.play(instrument[\mappingGrp]);
 
-				// // Loudness and true-peak REMOVE
-				// instrument.add(\loudness -> {
-				// 	// arg test = -12.dbamp;
-				// 	// var thresh = -12.dbamp;
-				// 	var audio = In.ar(instrument[\busSynth][\fx], 1);
-				// 	var loudness, comp;
-				// 	// thresh = test;
-				// 	// comp = CompanderD.ar(audio, -12.dbamp, 1.0, 4, 0.01, 0.01);
-				// 	comp = CompanderD.ar(audio, -36.dbamp, 1.0, 1/3, 0.01, 0.01).poll;
-				// 	loudness = FluidLoudness.kr(comp);
-				// 	loudness[0].poll(label:"Loudness:");
-				// 	loudness[1].poll(label:"TruePeak:");
-				// 	Out.kr(instrument[\busSynth]["loudness"], loudness);
-				// 	0.poll(label:"---------------------");
-				// 	}.play(instrument[\fxGrp]);
-				// );
+				// {
+				// 	// LFP sweep controlled by gyro mean magnitude
+				// 	var gyro, mvt, cutoffRatio, hiPartialRatio, preset, resonance;
+				//
+				// 	gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 3);
+				// 	preset = In.kr(instrument[\busSynth]["presetSel"].index, 1);
+				//
+				// 	// magnitude of movement — median to remove spikes
+				// 	mvt = Median.kr(15, gyro.abs.mean);
+				//
+				// 	// select highest partial ratio for current preset
+				// 	hiPartialRatio = Select.kr(preset, instrument[\timbreHiPartials]);
+				//
+				// 	// map mvt to cutoff ratio
+				// 	// mvt=0  -> cutoffRatio = hiPartialRatio (fully open)
+				// 	// mvt=5+ -> cutoffRatio = 1.0 (down to fundamental)
+				// 	cutoffRatio = mvt.lincurve(0, 5, hiPartialRatio, 1.0, -6, \minmax);
+				//
+				// 	// smooth : fast response going down, slow coming back up
+				// 	cutoffRatio = LagUD.kr(cutoffRatio, 10, 1);
+				//
+				// 	// resonance modulating with movement
+				// 	resonance = LFNoise2.kr(1.0).range(mvt.lincurve(0, 5, 0.8, 0.3), 0.8);
+				//
+				// 	// cutoffRatio.poll;
+				//
+				// 	Out.kr(instrument[\busSynth]["lpfCutoff"], cutoffRatio);
+				// 	Out.kr(instrument[\busSynth]["lpfRes"], resonance);
+				// }.play(instrument[\mappingGrp]);
 
 				{
-					// LFP sweep controlled by gyro mean magnitude
-					var gyro, mvt, cutoffRatio, hiPartialRatio, preset, resonance;
+					// partials frequency controlled by shake
+					var fMod, shake, shakeMag, fPartials, fDev, numPartials = instrument[\numPartials];
+					var shakeGate, devEnv, devRel, lfoSpeed;
 
-					gyro   = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 3);
-					preset = In.kr(instrument[\busSynth]["presetSel"].index, 1);
+					shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).abs.mean;
+					// median value to remove shake spikes
+					shake = Median.kr(15, shake);
+					// smooth shake (keep fast attack, slow decay)
+					shakeMag = LagUD.kr(shake, 0.25, 2.0);
+					// shakeMag.poll(label: "shakeMag");
 
-					// magnitude of movement — median to remove spikes
-					mvt = Median.kr(15, gyro.abs.mean);
+					// read current freqMuls from timbre bus
+					fPartials = In.kr(instrument[\busSynth]["timbre"].subBus(3, numPartials), numPartials);
 
-					// select highest partial ratio for current preset
-					hiPartialRatio = Select.kr(preset, instrument[\timbreHiPartials]);
+					// detect shake threshold crossings with hysteresis
+					shakeGate = Schmidt.kr(shakeMag,
+						instrument[\calibrationVals][\shakeThresh][1] * 0.8,
+						instrument[\calibrationVals][\shakeThresh][1] * 1.2
+					);
 
-					// map mvt to cutoff ratio
-					// mvt=0  -> cutoffRatio = hiPartialRatio (fully open)
-					// mvt=5+ -> cutoffRatio = 1.0 (down to fundamental)
-					cutoffRatio = mvt.lincurve(0, 5, hiPartialRatio, 1.0, -6, \minmax);
+					devRel = shakeMag.lincurve(
+						instrument[\calibrationVals][\shakeThresh][1],
+						instrument[\calibrationVals][\shakeMax][1],
+					2.0, 4.0, 0, \minmax);
 
-					// smooth : fast response going down, slow coming back up
-					cutoffRatio = LagUD.kr(cutoffRatio, 10, 1);
+					// ASR envelope — holds as long as shakeGate = 1, releases over 5s
+					devEnv = EnvGen.kr(
+						Env(
+							[1.0, 3.midiratio, 1.0],  // neutral -> full depth -> neutral
+							[0.25.rrand(1.0.dup(numPartials)), devRel * 0.9.rrand(1.10.dup(numPartials))],               // attack 0.1s, release 5.0s
+							releaseNode: 1            // hold at index 1 until gate closes
+						),
+						gate: shakeGate
+					);
 
-					// resonance modulating with movement
-					resonance = LFNoise2.kr(1.0).range(mvt.lincurve(0, 5, 0.8, 0.3), 0.8);
+					// LFO base speed driven by shakeMag
+					lfoSpeed = shakeMag.lincurve(
+						instrument[\calibrationVals][\shakeThresh][1],
+						instrument[\calibrationVals][\shakeMax][1],
+						0.5, 4.0, 0, \minmax
+					);
 
-					// cutoffRatio.poll;
+					// LFPar sweeps between env.reciprocal and env
+					// each partial drifts ±0.3 Hz independently via LFNoise1
+					fMod = LFPar.kr(
+						(lfoSpeed + LFNoise1.kr(1.0.dup(numPartials)).range(-0.3, 0.3)).clip(0.1, 5.0)
+					).range(devEnv.reciprocal, devEnv) * fPartials;
 
-					Out.kr(instrument[\busSynth]["lpfCutoff"], cutoffRatio);
-					Out.kr(instrument[\busSynth]["lpfRes"], resonance);
-				}.play(instrument[\mappingGrp])
+					// single SendReply fires on both rising and falling edges
+					SendReply.kr(HPZ1.kr(shakeGate).abs > 0, '/' ++ interface ++ '/' ++ port ++ '/shakeState', [shakeGate, shakeMag.round(0.01)], );
+
+					Out.kr(instrument[\busSynth]["partialsFmod"], fMod);
+				}.play(instrument[\mappingGrp]);
 			})
 		});
 
@@ -883,7 +721,7 @@
 			instrument[\slider].size_(1);
 			instrument[\slider].isFilled_(1);
 			// Battery Check
-			OSCdef(instrument[\interface] ++ "/batteryCheck", {
+			OSCdef(interface ++ port ++ "/batteryCheck", {
 				arg msg;
 				// (~tStick ++ " Battery: " ++ (msg[1]/100)).postln;
 				defer{instrument[\slider].value_([msg[1]/100])};
@@ -893,7 +731,7 @@
 			instrument[\busDmi].keys.do({
 				arg item, i;
 				// ~busDmi[item].postln;
-				OSCdef(item, {
+				OSCdef(item ++ port, {
 					arg msg;
 					var val;
 					// Remove the addres from the OSC message
@@ -906,7 +744,7 @@
 			});
 
 			// FSR and shakeX Calibration
-			OSCdef(instrument[\interface] ++ "/calibration", {
+			OSCdef(interface ++ port ++ "/calibration", {
 				arg msg;
 				var tog;
 
@@ -974,7 +812,7 @@
 			instrument.add(\debounceOct -> 0.25); // 250 ms debounce
 
 			// OSCdef reads raw touch sensor values
-			OSCdef.new(interface ++ "/touchTrig", {
+			OSCdef.new(interface ++ port ++ "/touchTrig", {
 				arg msg;
 				var touchVals, normTouch, noteVal = [], noteTrig = [], noteVib, ctrlArea;
 				var acssk, ctrlOn, noteOn, ctrlOff, noteOff;
@@ -1202,9 +1040,10 @@
 							instrument[\busSynth]["rqMod"]); // 1 channel
 						synth.map(\ampMat,
 							instrument[\busSynth]["timbre"].subBus(2)); // 1 channel
+						// synth.map(\freqMuls,
+						// instrument[\busSynth]["timbre"].subBus(3, instrument[\numPartials])); // n channels
 						synth.map(\freqMuls,
-							instrument[\busSynth]["timbre"].subBus(3, instrument[\numPartials])); // n channels
-						// instrument[\busSynth]["partialsFmod"]); // n channels
+							instrument[\busSynth]["partialsFmod"]); // n channels
 						synth.map(\amps,
 							instrument[\busSynth]["timbre"].subBus(instrument[\numPartials] + 3, instrument[\numPartials])); // n channels
 						// instrument[\busSynth]["partialsAmod"], instrument[\numPartials]); // n channels
@@ -1276,13 +1115,20 @@
 			}, interface ++ "/raw/capsense", recvPort: port);
 
 			// Post the preset at each change
-			OSCdef(\presetChange, { |msg|
+			OSCdef(interface  ++ port ++ "/presetChange", { |msg|
 				var presetNum = msg[3].asInteger;
 				var presetName = instrument[\sortedTimbre][presetNum];
 				(">>> Preset changed to: " ++ presetName ++ " (" ++ presetNum ++ ")").postln;
-			}, '/presetChange');
+			}, '/' ++ interface ++ '/' ++ port ++ '/presetChange');
 
-
+			// Post when shake modulation is engaged
+			OSCdef(interface ++ port ++ "/shakeState", {
+				arg msg;
+				var state = msg[3].asInteger;
+				if(state == 1)
+				{ (">>> Shake modulation engaged" + msg[4].round(0.1)).postln; }
+				{ (">>> Shake modulation released").postln; };
+			}, '/' ++ interface ++ '/' ++ port ++ '/shakeState');
 
 			(interface + ": OSCdef created").postln;"--------------------------------".postln;
 			// Last step of process: OSCdef creation
@@ -1374,7 +1220,7 @@
 			// (freq * hiPartialRatio).poll(label: "hiPartialRatio");
 
 			// Panning
-			pan = LFNoise2.ar(LFNoise1.kr(1).range(0.1, 1.0)).range(-0.3, 0.3) * (instrument[\audioChan] - 1);
+			pan = LFNoise2.kr(LFNoise1.kr(1).range(0.1, 1.0)).range(-0.3, 0.3) * (instrument[\audioChan] - 1);
 
 			// sigFilt = PanAz.ar(); FINIR PUS TARD
 			// Out.ar(out, PanAz.ar(2, sigFilt, pos, amp) ); // PanAz

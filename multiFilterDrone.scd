@@ -385,7 +385,7 @@
 					rq = In.kr(instrument[\busSynth]["timbre"].subBus(1), 1);
 
 					// map FSR values to rq modulation coefficient
-					rqMod = fsr.lincurve(instrument[\calibrationVals][\fsr][1] * 0.33, instrument[\calibrationVals][\fsr][1], 1, 5, -2, \min) * rq;
+					rqMod = fsr.lincurve(instrument[\calibrationVals][\fsr][1] * 0.25, instrument[\calibrationVals][\fsr][1], 1, 20, 2, \min) * rq;
 					// rqMod.poll;
 					// REQUIRES AMPLITUDE LIMITATION???
 
@@ -574,7 +574,7 @@
 					devRel = shakeMag.lincurve(
 						instrument[\calibrationVals][\shakeThresh][1],
 						instrument[\calibrationVals][\shakeMax][1],
-					2.0, 4.0, 0, \minmax);
+						2.0, 4.0, 0, \minmax);
 
 					// ASR envelope — holds as long as shakeGate = 1, releases over 5s
 					devEnv = EnvGen.kr(
@@ -1068,7 +1068,7 @@
 					// ([noteOn[0], noteOff[0]]).postln;
 					if((noteOff[i] == true).or(ctrlOff == true).and(instrument[\synthArray][i].notNil), {
 						// var relAmp = instrument[\busSynth]["amp"].subBus(i).getSynchronous();
-						var relAmp;
+						var relAmp, relsArray, maxRel;
 						// noteOff[i].postln;
 						// relAmp = ctrlOff.not.asInteger * noteAmp[i];
 						// relAmp = ctrlOff.not.asInteger * instrument[\noteAmpW][i].maxItem; // max of 25 last values
@@ -1083,7 +1083,10 @@
 						// capsRel = instrument[\busSynth]["amp"].subBus(i).getSynchronous().lincurve(0, 1, 2, 6, 4);
 						capsRel = noteVal[i].lincurve(0, 1, 2, 6, 4);
 						("Release duration " ++ capsRel.round(0.01)).postln;
-						synth.set(\rels, capsRel * Array.fill(instrument[\numPartials], {1.33.rrand(1.33.reciprocal)}));
+						relsArray = capsRel * Array.fill(instrument[\numPartials], {1.33.rrand(1.33.reciprocal)});
+						maxRel = relsArray.maxItem;
+						synth.set(\rels, relsArray);
+						synth.set(\mainRel, maxRel);
 						//
 
 						// set timbre parameters to current values at release, so they remain fixed until Synth is freed
@@ -1165,8 +1168,9 @@
 
 		// Filter SynthDef
 		~synthDefMaker.(\multiFiltReson, {
-			arg out=0, freq=220, fDev=1.0, harmo=1.0, rq=0.1, atk=0.1, decay=0.1, sus=0.5, ampMat=1.0, envSel=0, amp=0.7, gate=1, pos=0.0, dustDens=5000, dustDev=0.5, fFundRatio = 0.5, hiPartialRatio = 50, loDev = 1, hiDev = 1, compTh = -18.dbamp, compR = 1/3, lpfCutoff = 11.8, lpfRes = 0.8;
+			arg out=0, freq=220, fDev=1.0, harmo=1.0, rq=0.1, atk=0.1, decay=0.1, sus=0.5, ampMat=1.0, envSel=0, amp=0.7, gate=1, pos=0.0, dustDens=5000, dustDev=0.5, fFundRatio = 0.5, hiPartialRatio = 50, loDev = 1, hiDev = 1, compTh = -18.dbamp, compR = 1/3, lpfCutoff = 11.8, lpfRes = 0.8, mainRel = 10;
 			var envT, envN, env, sigMat, sigFilt, freqMax, peak, pan, sigComp;
+			var mainEnv, sigBlend, envBlend, trigBlend;
 
 			// envT = EnvGen.kr(Env.asr(atk, 1.0, \rels.kr( Array.fill(~numPartials, 1) )), gate); // plusieurs gates????
 			// envN = EnvGen.kr(Env.perc(atk, \rels.kr( Array.fill(~numPartials, 1) )));
@@ -1178,7 +1182,14 @@
 			peak = atk.lincurve(0.001, 0.5, 1, 0.7); // AFFINER LES COEFFICIENTS
 			// gate = 0 closes the envelop, but does not release Synth
 			// Synth relase occurs later with Freeself and DetectSilence Ugens
-			env = EnvGen.kr(Env.adsr(atk, decay, sus, \rels.kr( Array.fill(instrument[\numPartials], 10) ), 1.0), gate, timeScale: \timeScale.kr(Array.geom(instrument[\numPartials], 1.0, 1.0)));
+			// env = EnvGen.kr(Env.adsr(atk, decay, sus, \rels.kr( Array.fill(instrument[\numPartials], 10) ), 1.0), gate, timeScale: \timeScale.kr(Array.geom(instrument[\numPartials], 1.0, 1.0)));
+			// env = EnvGen.kr(Env.adsr(atk, decay, sus, \rels.kr( Array.fill(instrument[\numPartials], 10) ), 1.0), gate, timeScale: \timeScale.kr(Array.geom(instrument[\numPartials], 1.0, 1.0)));
+			env = EnvGen.kr(
+				Env.adsr(atk, decay, sus, \rels.kr( Array.fill(instrument[\numPartials], 10) ), 1.0),
+				gate,
+				timeScale: \timeScale.kr(Array.geom(instrument[\numPartials], 1.0, 1.0))
+			);
+			mainEnv = EnvGen.kr(Env([0, 1, 1, 0], [0.001, mainRel, 0.25*mainRel], releaseNode: 1), gate, doneAction: 2);
 			// env[0].poll;
 			// sigMat = WhiteNoise.ar;
 			// sigMat = Dust2.ar(dustDens);
@@ -1192,7 +1203,7 @@
 						instrument[\numPartials],
 						freq,
 						freq * harmo
-					) * \freqMuls.kr( Array.fill(instrument[\numPartials], 1)) * fDev).clip(20, 20000),
+					) * \freqMuls.kr( Array.fill(instrument[\numPartials], 1)) * fDev).fold(20, 20000), // fold instead of clip
 					rq,
 					\amps.kr( Array.fill(instrument[\numPartials], 1/instrument[\numPartials]) ) * ampMat
 				) * env
@@ -1219,19 +1230,27 @@
 			// sigComp = LPF.ar(sigComp, LFNoise2.ar(LFNoise1.kr(1).range(0.1, 1.0)).range(2 * freq, 15000)); // Aller surtout dans les basses....
 			// (freq * hiPartialRatio).poll(label: "hiPartialRatio");
 
+			// Blend dry signal and up compressed signal
+			// during sustain 100% compressed
+			// at release, blend gradually from 100% compressed to 100% dry
+			trigBlend = HPZ1.kr(gate) < 0;
+			envBlend = EnvGen.kr(Env.new([1, 0], [mainRel], -4.0), trigBlend);
+			sigBlend = sigFilt.blend(sigComp, envBlend);
+			// FluidLoudness.kr(sigBlend, [\loudness]).poll(label: "blend");
+
 			// Panning
 			pan = LFNoise2.kr(LFNoise1.kr(1).range(0.1, 1.0)).range(-0.3, 0.3) * (instrument[\audioChan] - 1);
 
 			// sigFilt = PanAz.ar(); FINIR PUS TARD
 			// Out.ar(out, PanAz.ar(2, sigFilt, pos, amp) ); // PanAz
 			// amp is placed at the very end (after all processes)
-			sigComp = sigComp * amp;
+			sigComp = sigComp * amp * mainEnv;
 			// sigComp = sigFilt * amp;
 
 			// Libérer le synth seulement quand toutes les enveloppes sont closes (quand le son est rendu très faible en fait)
-			FreeSelf.kr(DetectSilence.ar(sigComp, -100.dbamp, time: 1.0)); // Freeself contrôlé par Mix(sig): 1 seul signal!
+			// FreeSelf.kr(DetectSilence.ar(sigComp, -100.dbamp, time: 1.0)); // Freeself contrôlé par Mix(sig): 1 seul signal!
 
-			Out.ar(out, PanAz.ar(instrument[\audioChan], sigComp, pan)); // Mono
+			Out.ar(out, PanAz.ar(instrument[\audioChan], sigBlend, pan)); // Mono
 			// Out.ar(out, sigComp); // Mono
 		});
 

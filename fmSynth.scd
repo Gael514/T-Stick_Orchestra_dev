@@ -85,7 +85,7 @@
 		instrument.add(\capsense -> Array.fill(16, 0));
 
 		// default amp value for FM synth
-		instrument.add(\fmAmp -> (-18).dbamp);
+		instrument.add(\fmAmp -> ((-18).dbamp * (-5).dbamp));
 
 		// Maximum detune coefficient
 		instrument.add(\devMax -> 3.0);

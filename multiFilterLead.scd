@@ -35,7 +35,7 @@
 			["/instrument/touch/middle"      ,       1,         ],
 			["/instrument/touch/bottom"      ,       1,         ],
 			["/instrument/touch/discrete"    ,      30,         ],
-			["/instrument/jabxyz"            ,       3,         ],
+			["/instrument/jabxyz"            ,       3, "mapped"],
 			["/instrument/brush"             ,       1,         ],
 			["/instrument/multibrush"        ,       4,         ],
 			["/instrument/rub"               ,       1,         ],
@@ -170,6 +170,7 @@
 			["lpfCutoff"     ,        [instrument[\timbreHiPartials][0]], "mapped"], // LPF cutoff ratio
 			["lpfRes"        ,                                     [0.8], "mapped"], // LPF cutoff ratio
 			["presetChanging",                                       [0], "mapped"], // 1 during peset transition
+			["burst"         ,                                       [0], "mapped"],
 		]);
 
 
@@ -665,6 +666,16 @@
 
 					Out.kr(instrument[\busSynth]["partialsFmod"], fMod);
 				}.play(instrument[\mappingGrp]);
+
+				{
+					var jabxyz, trig, debounce;
+					jabxyz = In.kr(instrument[\busDmi][interface ++ "/instrument/jabxyz"], 3);
+					trig = Changed.kr(jabxyz.abs.sum);
+					debounce = Trig.kr(trig * jabxyz.abs.sum, 0.25);
+					SendReply.kr(trig, '/jabTest', jabxyz);
+
+					Out.kr(instrument[\busSynth]["burst"], debounce);
+				}.play(instrument[\mappingGrp]);
 			})
 		});
 
@@ -1082,7 +1093,6 @@
 						// relAmp = ctrlOff.not.asInteger * noteAmp[i];
 						// relAmp = ctrlOff.not.asInteger * instrument[\noteAmpW][i].maxItem; // max of 25 last values
 						relAmp = ctrlOff.not.asInteger * instrument[\noteAmpW][i].mean; // mean of last 10 values
-						instrument[\noteAmpW][i].mean.ampdb.round(1.0).postln;
 						//
 						// NEED TO MAINTAIN THE AMPLITUDE VALUE AFTER REMOVING FINGER -> UNMAP
 						synth.set(\amp, relAmp);
@@ -1139,6 +1149,12 @@
 				{ (">>> Shake modulation engaged" + msg[4].round(0.1)).postln; }
 				{ (">>> Shake modulation released").postln; };
 			}, '/' ++ interface ++ '/' ++ port ++ '/shakeState');
+
+			OSCdef('jabTest', {
+				arg msg;
+				msg.postln;
+			}, '/jabTest');
+
 
 
 			(interface + ": OSCdef created").postln;"--------------------------------".postln;

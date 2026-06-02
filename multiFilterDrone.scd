@@ -572,7 +572,7 @@
 					);
 
 					devRel = shakeMag.lincurve(
-						instrument[\calibrationVals][\shakeThresh][1],
+						instrument[\calibrationVals][\shakeThresh][1] * 0.8,
 						instrument[\calibrationVals][\shakeMax][1],
 						2.0, 4.0, 0, \minmax);
 
@@ -917,7 +917,7 @@
 				// calculate notes amplitude
 				// dustAmp included for loudness correction
 				// noteAmp = noteVal.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp;
-				noteAmp = noteVal.lincurve(0.0, 0.7, -60, 0, 0, \minmax).dbamp
+				noteAmp = noteVal.lincurve(0.0, 0.7, -60, 0, -2, \minmax).dbamp
 				* instrument[\noteComp].(instrument[\minorPenta] * 2.pow(instrument[\synthOct])); // added note loudness compensation
 
 				// noteAmp = noteDB * dustAmp;
@@ -1073,7 +1073,6 @@
 						// relAmp = ctrlOff.not.asInteger * noteAmp[i];
 						// relAmp = ctrlOff.not.asInteger * instrument[\noteAmpW][i].maxItem; // max of 25 last values
 						relAmp = ctrlOff.not.asInteger * instrument[\noteAmpW][i].mean; // mean of last 10 values
-						instrument[\noteAmpW][i].mean.ampdb.round(1.0).postln;
 						//
 						// NEED TO MAINTAIN THE AMPLITUDE VALUE AFTER REMOVING FINGER -> UNMAP
 						synth.set(\amp, relAmp);
@@ -1081,7 +1080,7 @@
 
 						// update release times \rels
 						// capsRel = instrument[\busSynth]["amp"].subBus(i).getSynchronous().lincurve(0, 1, 2, 6, 4);
-						capsRel = noteVal[i].lincurve(0, 1, 2, 6, 4);
+						capsRel = relAmp.lincurve(0, 12.dbamp, 2, 6, -4);
 						("Release duration " ++ capsRel.round(0.01)).postln;
 						relsArray = capsRel * Array.fill(instrument[\numPartials], {1.33.rrand(1.33.reciprocal)});
 						maxRel = relsArray.maxItem;
@@ -1244,7 +1243,7 @@
 			// sigFilt = PanAz.ar(); FINIR PUS TARD
 			// Out.ar(out, PanAz.ar(2, sigFilt, pos, amp) ); // PanAz
 			// amp is placed at the very end (after all processes)
-			sigComp = sigComp * amp * mainEnv;
+			sigBlend = sigBlend * amp * mainEnv;
 			// sigComp = sigFilt * amp;
 
 			// Libérer le synth seulement quand toutes les enveloppes sont closes (quand le son est rendu très faible en fait)

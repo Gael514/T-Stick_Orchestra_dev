@@ -255,19 +255,19 @@
 			"".postln;"--------------------------------".postln; (interface + ": Buffers created").postln;"--------------------------------".postln;
 		});
 
-		// note loudness compensation
+		// 'loudness compensation for lower notes'
 		instrument.add(\noteComp -> {
-			|freq, ref=440, slope = -4, maxBoost = 12, maxCut = -6|
+			arg freq = 440, fRef = 440, boostSlope = -4, boostMax = 12, boostMin = -6;
 			var db;
 
-			// log2-based tilt (musically natural)
-			db = slope * (freq / ref).log2;
-
-			// clamp to avoid extremes
-			db = db.clip(maxCut, maxBoost);
-
-			db.dbamp; // convert dB → linear gain
+			// exponential boost: 2 dB / octave
+			// 440 Hz (220?) -> no compensation (boost = 0 dB)
+			db = boostSlope * ( freq / fRef ).log2;
+			db = db.clip( boostMin, boostMax );
+			// return amplitude (not dB)
+			db.dbamp;
 		});
+		//
 
 		// descriptor calculation function
 		instrument.add(\acssk -> {
@@ -520,42 +520,13 @@
 					Out.kr(instrument[\busSynth]["revDamp"], mapRevDamp);
 				}.play(instrument[\mappingGrp]);
 
-				// {
-				// 	// LFP sweep controlled by gyro mean magnitude
-				// 	var gyro, mvt, cutoffRatio, hiPartialRatio, preset, resonance;
-				//
-				// 	gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 3);
-				// 	preset = In.kr(instrument[\busSynth]["presetSel"].index, 1);
-				//
-				// 	// magnitude of movement — median to remove spikes
-				// 	mvt = Median.kr(15, gyro.abs.mean);
-				//
-				// 	// select highest partial ratio for current preset
-				// 	hiPartialRatio = Select.kr(preset, instrument[\timbreHiPartials]);
-				//
-				// 	// map mvt to cutoff ratio
-				// 	// mvt=0  -> cutoffRatio = hiPartialRatio (fully open)
-				// 	// mvt=5+ -> cutoffRatio = 1.0 (down to fundamental)
-				// 	cutoffRatio = mvt.lincurve(0, 5, hiPartialRatio, 1.0, -6, \minmax);
-				//
-				// 	// smooth : fast response going down, slow coming back up
-				// 	cutoffRatio = LagUD.kr(cutoffRatio, 10, 1);
-				//
-				// 	// resonance modulating with movement
-				// 	resonance = LFNoise2.kr(1.0).range(mvt.lincurve(0, 5, 0.8, 0.3), 0.8);
-				//
-				// 	// cutoffRatio.poll;
-				//
-				// 	Out.kr(instrument[\busSynth]["lpfCutoff"], cutoffRatio);
-				// 	Out.kr(instrument[\busSynth]["lpfRes"], resonance);
-				// }.play(instrument[\mappingGrp]);
 
 				{
 					// partials frequency controlled by shake
 					var fMod, shake, shakeMag, fPartials, fDev, numPartials = instrument[\numPartials];
 					var shakeGate, devEnv, devRel, lfoSpeed;
 
-					shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).abs.mean;
+					shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).abs.mean; // 3 values
 					// median value to remove shake spikes
 					shake = Median.kr(15, shake);
 					// smooth shake (keep fast attack, slow decay)
@@ -565,25 +536,27 @@
 					// read current freqMuls from timbre bus
 					fPartials = In.kr(instrument[\busSynth]["timbre"].subBus(3, numPartials), numPartials);
 
-					// detect shake threshold crossings with hysteresis
+					// trigger shake envelope
 					shakeGate = Schmidt.kr(shakeMag,
 						instrument[\calibrationVals][\shakeThresh][1] * 0.8,
 						instrument[\calibrationVals][\shakeThresh][1] * 1.2
 					);
 
+					// release time for modulation envelope
 					devRel = shakeMag.lincurve(
-						instrument[\calibrationVals][\shakeThresh][1] * 0.8,
+						instrument[\calibrationVals][\shakeThresh][1],
 						instrument[\calibrationVals][\shakeMax][1],
-						2.0, 4.0, 0, \minmax);
+						2.0, 4.0, 0, \minmax
+					);
 
-					// ASR envelope — holds as long as shakeGate = 1, releases over 5s
+					// partials deviation envelopeS
 					devEnv = EnvGen.kr(
 						Env(
-							[1.0, 3.midiratio, 1.0],  // neutral -> full depth -> neutral
-							[0.25.rrand(1.0.dup(numPartials)), devRel * 0.9.rrand(1.10.dup(numPartials))],               // attack 0.1s, release 5.0s
-							releaseNode: 1            // hold at index 1 until gate closes
+							[1.0, 3.midiratio, 1.0], // deviation limited to 3 semitones
+							[0.25.rrand(1.0.dup(numPartials)), devRel * 0.9.rrand(1.10.dup(numPartials))],
+							releaseNode: 1 //
 						),
-						gate: shakeGate
+						shakeGate // envelopes close when shake drops below threshold (should add a debounce time???) -> modulation drops back to 1.0
 					);
 
 					// LFO base speed driven by shakeMag
@@ -593,14 +566,13 @@
 						0.5, 4.0, 0, \minmax
 					);
 
-					// LFPar sweeps between env.reciprocal and env
-					// each partial drifts ±0.3 Hz independently via LFNoise1
+					// parabolic / sine modulations between 2 envelopes devEnv and 1/devEnv
 					fMod = LFPar.kr(
-						(lfoSpeed + LFNoise1.kr(1.0.dup(numPartials)).range(-0.3, 0.3)).clip(0.1, 5.0)
+						( lfoSpeed + LFNoise1.kr(1.0.dup(numPartials) ).range(-0.5, 0.5) ).clip(0.1, 5.0) // different partials speeds
 					).range(devEnv.reciprocal, devEnv) * fPartials;
 
-					// single SendReply fires on both rising and falling edges
-					SendReply.kr(HPZ1.kr(shakeGate).abs > 0, '/' ++ interface ++ '/' ++ port ++ '/shakeState', [shakeGate, shakeMag.round(0.01)], );
+					// feedback on shake modulation state (> 0 returns 1)
+					SendReply.kr(HPZ1.kr(shakeGate).abs > 0, "/" ++ interface ++ "/" ++ port ++ "/shakeGate", [shakeGate, shakeMag.round(0.01)]);
 
 					Out.kr(instrument[\busSynth]["partialsFmod"], fMod);
 				}.play(instrument[\mappingGrp]);
@@ -628,47 +600,6 @@
 					\room, 0.5,
 					\damp, 0.2,
 				], instrument[\fxGrp]));
-
-				// // Mid-Shelf Filter
-				// instrument.add(\midShelfEQ ->
-				// 	{
-				// 		arg loGyro = 3, hiGyro = 12;
-				// 		// audio in
-				// 		var in = In.ar(instrument[\busSynth][\fx], instrument[\audioChan]);
-				// 		// control busses
-				// 		var gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"], 3);
-				// 		var accX = In.kr(instrument[\busDmi][interface ++ "/raw/accl"], 1);
-				//
-				// 		var speed, pitchCrv, loFreq = 20, hiFreq = 20000;
-				// 		var sig;
-				//
-				// 		// Mappingf for Mid-Shelf Filter
-				// 		// modulation speed
-				// 		speed = gyro.abs.mean;
-				// 		// speed.poll;
-				//
-				// 		// sort of pitch angle from X acceleration
-				// 		pitchCrv = accX.linlin(-10, 10, -4, 4);
-				//
-				// 		// when little movement, gyro ~0 -> speed ~0 -> very slow LFO and cutoff stays close to 20 Hz
-				// 		// loFreq varies closer to 20 Hz when T-Stick is tipped down
-				// 		loFreq = LFNoise2.kr( speed / 4 ).lincurve(
-				// 			-1.0, 1.0,
-				// 			20, speed.linlin(loGyro, hiGyro, 20, 500),
-				// 		pitchCrv, \min);
-				//
-				// 		// maybe there is a way to make sure there is at least
-				// 		hiFreq = LFNoise2.kr( speed / 4 ).lincurve(
-				// 			-1.0, 1.0,
-				// 			speed.linlin(loGyro, hiGyro, 20, 1000), 20000,
-				// 		pitchCrv, \min);
-				// 		// [loFreq, hiFreq].poll;
-				// 		//
-				// 		sig = LPF.ar(HPF.ar(in, loFreq), hiFreq);
-				// 		ReplaceOut.ar(instrument[\busSynth][\fx], sig);
-				// 	}.play(instrument[\fxGrp]);
-				// );
-
 				// limiter Synth
 				// instrument.add(\limitSynth -> Synth(\comp, [\in, instrument[\busSynth][\fx], \thesh, -3.dbamp, \out, out], instrument[\limGrp]));
 				// instrument.add(\limitSynth -> Synth(\comp, [
@@ -1130,7 +1061,7 @@
 				if(state == 1)
 				{ (">>> Shake modulation engaged" + msg[4].round(0.1)).postln; }
 				{ (">>> Shake modulation released").postln; };
-			}, '/' ++ interface ++ '/' ++ port ++ '/shakeState');
+			}, "/" ++ interface ++ "/" ++ port ++ "/shakeState");
 
 			(interface + ": OSCdef created").postln;"--------------------------------".postln;
 			// Last step of process: OSCdef creation

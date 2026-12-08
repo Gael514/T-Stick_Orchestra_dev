@@ -59,7 +59,7 @@
 		instrument.add(\timbre -> Dictionary.newFrom([
 			\p1bell,
 			[
-				1.0, 0.005, 20.dbamp,
+				1.0, 0.005, 30.dbamp,
 				[1.0, 1.0, 0.844, 0.750, 0.826, 1.011, 1.228, 1.366, 1.504, 1.640],
 				[0.4, 1.0, 0.6, 0.4, 0.7, 0.6, 0.5, 0.1, 0.05, 0.01],
 				Array.fill(instrument[\numPartials], 1.0)
@@ -73,7 +73,7 @@
 			// ].flat,
 			\p2drone,
 			[
-				2.05, 0.050, 6.dbamp,
+				2.05, 0.050, 10.dbamp,
 				Array.rand(instrument[\numPartials], 0.99, 1.01),
 				Array.geom(instrument[\numPartials], 1.0, 0.25).normalizeSum,
 				Array.fill(instrument[\numPartials], 1.0)
@@ -101,7 +101,7 @@
 			// ].flat,
 			\p3prime,
 			[
-				1.0, 0.005, 10.dbamp,
+				1.0, 0.005, 20.dbamp,
 				// [1.0, 1.0625, 1.1875, 1.25, 1.375, 1.4375, 1.228, 1.366, 1.504, 1.640],
 				[1.0, 0.63, 0.58, 0.75, 1.1, 0.96, 1.228, 1.366, 1.504, 1.640],
 				[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, -120.dbamp, -120.dbamp, -120.dbamp, -120.dbamp].normalizeSum,
@@ -170,7 +170,7 @@
 			["lpfCutoff"     ,        [instrument[\timbreHiPartials][0]], "mapped"], // LPF cutoff ratio
 			["lpfRes"        ,                                     [0.8], "mapped"], // LPF cutoff ratio
 			["presetChanging",                                       [0], "mapped"], // 1 during peset transition
-			["burst"         ,                                       [0], "mapped"],
+			["burst"         ,                                       [1], "mapped"], // burst of distortion
 		]);
 
 
@@ -262,19 +262,19 @@
 			"".postln;"--------------------------------".postln; (interface + ": Buffers created").postln;"--------------------------------".postln;
 		});
 
-		// note loudness compensation
+		// 'loudness compensation for lower notes'
 		instrument.add(\noteComp -> {
-			|freq, ref=440, slope = -4, maxBoost = 12, maxCut = -6|
+			arg freq = 440, fRef = 440, boostSlope = -4, boostMax = 12, boostMin = -6;
 			var db;
 
-			// log2-based tilt (musically natural)
-			db = slope * (freq / ref).log2;
-
-			// clamp to avoid extremes
-			db = db.clip(maxCut, maxBoost);
-
-			db.dbamp; // convert dB → linear gain
+			// exponential boost: 2 dB / octave
+			// 440 Hz (220?) -> no compensation (boost = 0 dB)
+			db = boostSlope * ( freq / fRef ).log2;
+			db = db.clip( boostMin, boostMax );
+			// return amplitude (not dB)
+			db.dbamp;
 		});
+		//
 
 		// descriptor calculation function
 		instrument.add(\acssk -> {
@@ -386,11 +386,11 @@
 				instrument.add(\mappingGrp -> Group.new);
 
 				{
-					// mapping for notes vibrato / pitch modulation
+					// mapping for notes Vibrato / Pitch modulation
 					//
 					var strips;
 					var speedU, widthU, speedD, widthD;
-					var speed, width, modU, modD, mod;
+					var speed, width, modU, modD, modEnv, mod;
 
 					// read normalized strip values
 					strips = In.kr(instrument[\busSynth]["vibratoStrips"], 7);
@@ -429,7 +429,7 @@
 					// Out.kr(instrument[\busSynth]["vibrato"], mod);
 					// freeze vibrato (fDev = 1.0) during preset transitions
 
-					// presetChanging = 1 during transition, 0 otherwise
+					// presetChanging = 1 during transition, 0 otherwise ENLEVER!!!!!!!
 					Out.kr(instrument[\busSynth]["vibrato"],
 						Select.kr(
 							In.kr(instrument[\busSynth]["presetChanging"]),
@@ -468,9 +468,9 @@
 					var preset, base = 0;
 					var numParams, latched, params;
 					var lag, curv;
-					var rqCurrent, rqTarget, compensationFactor, ampMatCompensated; // rq vs ampMat safety addition
+					var rqCurrent, rqTarget, compensationFactor, ampMatCompensated; // rq vs ampMat safety addition UNNECESSARY?
 
-					// 1st step is to read gyro values around x-axis
+					// gyro values around x-axis
 					gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 1);
 
 					// FLICK DETECTION
@@ -582,42 +582,14 @@
 					Out.kr(instrument[\busSynth]["revDamp"], mapRevDamp);
 				}.play(instrument[\mappingGrp]);
 
-				// {
-				// 	// LFP sweep controlled by gyro mean magnitude
-				// 	var gyro, mvt, cutoffRatio, hiPartialRatio, preset, resonance;
-				//
-				// 	gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 3);
-				// 	preset = In.kr(instrument[\busSynth]["presetSel"].index, 1);
-				//
-				// 	// magnitude of movement — median to remove spikes
-				// 	mvt = Median.kr(15, gyro.abs.mean);
-				//
-				// 	// select highest partial ratio for current preset
-				// 	hiPartialRatio = Select.kr(preset, instrument[\timbreHiPartials]);
-				//
-				// 	// map mvt to cutoff ratio
-				// 	// mvt=0  -> cutoffRatio = hiPartialRatio (fully open)
-				// 	// mvt=5+ -> cutoffRatio = 1.0 (down to fundamental)
-				// 	cutoffRatio = mvt.lincurve(0, 5, hiPartialRatio, 1.0, -6, \minmax);
-				//
-				// 	// smooth : fast response going down, slow coming back up
-				// 	cutoffRatio = LagUD.kr(cutoffRatio, 10, 1);
-				//
-				// 	// resonance modulating with movement
-				// 	resonance = LFNoise2.kr(1.0).range(mvt.lincurve(0, 5, 0.8, 0.3), 0.8);
-				//
-				// 	// cutoffRatio.poll;
-				//
-				// 	Out.kr(instrument[\busSynth]["lpfCutoff"], cutoffRatio);
-				// 	Out.kr(instrument[\busSynth]["lpfRes"], resonance);
-				// }.play(instrument[\mappingGrp]);
 
 				{
 					// partials frequency controlled by shake
 					var fMod, shake, shakeMag, fPartials, fDev, numPartials = instrument[\numPartials];
 					var shakeGate, devEnv, devRel, lfoSpeed;
 
-					shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).abs.mean;
+					// shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"], 3).abs.mean;
+					shake = In.kr(instrument[\busDmi][interface ++ "/instrument/shakexyz"].index + 1, 2).abs.mean; // only y & z shake
 					// median value to remove shake spikes
 					shake = Median.kr(15, shake);
 					// smooth shake (keep fast attack, slow decay)
@@ -627,25 +599,27 @@
 					// read current freqMuls from timbre bus
 					fPartials = In.kr(instrument[\busSynth]["timbre"].subBus(3, numPartials), numPartials);
 
-					// detect shake threshold crossings with hysteresis
+					// trigger shake envelope
 					shakeGate = Schmidt.kr(shakeMag,
 						instrument[\calibrationVals][\shakeThresh][1] * 0.8,
 						instrument[\calibrationVals][\shakeThresh][1] * 1.2
 					);
 
+					// release time for modulation envelope
 					devRel = shakeMag.lincurve(
 						instrument[\calibrationVals][\shakeThresh][1],
 						instrument[\calibrationVals][\shakeMax][1],
-						2.0, 4.0, 0, \minmax);
+						2.0, 4.0, 0, \minmax
+					);
 
-					// ASR envelope — holds as long as shakeGate = 1, releases over 5s
+					// partials deviation envelopeS
 					devEnv = EnvGen.kr(
 						Env(
-							[1.0, 3.midiratio, 1.0],  // neutral -> full depth -> neutral
-							[0.25.rrand(1.0.dup(numPartials)), devRel * 0.9.rrand(1.10.dup(numPartials))],               // attack 0.1s, release 5.0s
-							releaseNode: 1            // hold at index 1 until gate closes
+							[1.0, 3.midiratio, 1.0], // deviation limited to 3 semitones
+							[0.25.rrand(1.0.dup(numPartials)), devRel * 0.9.rrand(1.10.dup(numPartials))],
+							releaseNode: 1 //
 						),
-						gate: shakeGate
+						shakeGate // envelopes close when shake drops below threshold (should add a debounce time???) -> modulation drops back to 1.0
 					);
 
 					// LFO base speed driven by shakeMag
@@ -655,26 +629,42 @@
 						0.5, 4.0, 0, \minmax
 					);
 
-					// LFPar sweeps between env.reciprocal and env
-					// each partial drifts ±0.3 Hz independently via LFNoise1
+					// parabolic / sine modulations between 2 envelopes devEnv and 1/devEnv
 					fMod = LFPar.kr(
-						(lfoSpeed + LFNoise1.kr(1.0.dup(numPartials)).range(-0.3, 0.3)).clip(0.1, 5.0)
+						( lfoSpeed + LFNoise1.kr(1.0.dup(numPartials) ).range(-0.5, 0.5) ).clip(0.1, 5.0) // different partials speeds
 					).range(devEnv.reciprocal, devEnv) * fPartials;
 
-					// single SendReply fires on both rising and falling edges
-					SendReply.kr(HPZ1.kr(shakeGate).abs > 0, '/' ++ interface ++ '/' ++ port ++ '/shakeState', [shakeGate, shakeMag.round(0.01)], );
+					// feedback on shake modulation state (> 0 returns 1)
+					SendReply.kr(HPZ1.kr(shakeGate).abs > 0, "/" ++ interface ++ "/" ++ port ++ "/shakeGate", [shakeGate, shakeMag.round(0.01)]);
 
 					Out.kr(instrument[\busSynth]["partialsFmod"], fMod);
 				}.play(instrument[\mappingGrp]);
 
 				{
-					var jabxyz, trig, debounce;
-					jabxyz = In.kr(instrument[\busDmi][interface ++ "/instrument/jabxyz"], 3);
-					trig = Changed.kr(jabxyz.abs.sum);
-					debounce = Trig.kr(trig * jabxyz.abs.sum, 0.25);
-					SendReply.kr(trig, '/jabTest', jabxyz);
+					// Distortion mapping to jab
+					var jabxyz, meanJab, trig, debounce;
+					var gain, rise, drive;
 
-					Out.kr(instrument[\busSynth]["burst"], debounce);
+					jabxyz = In.kr(instrument[\busDmi][interface ++ "/instrument/jabxyz"], 1); // axial jab only
+					// meanJab = jabxyz.abs.mean;
+					meanJab = jabxyz.abs;
+
+					trig = Changed.kr(meanJab); // trigger each time jab change value
+					// debounce: meanJab value for 0.25s, then returns to 0
+					debounce = Trig.kr(trig * meanJab, 0.25);
+					SendReply.kr(debounce, "/jabTest", jabxyz); // PAS NÉCESSAIRE
+
+					// Latch to new gain and rise values at each debounce
+					gain = Latch.kr(meanJab.lincurve(0, 6, 1, 64, 2, nil), debounce);
+					rise = Latch.kr(meanJab.lincurve(0, 6, 0.25, 1, 2, \max), debounce); // clip max rise duration
+
+					// drive envelpe: triggered by debounce (each time a new jab value is received, no repeat before 0.25s)
+					drive = EnvGen.kr(
+						Env([1.0, gain, 1.0], [rise, 2 * rise + 1], [-4, 0]), // fast rise, linear decay
+						debounce // gate: triggers envelope
+					);
+					// write on the "burst" bus
+					Out.kr(instrument[\busSynth]["burst"], drive);
 				}.play(instrument[\mappingGrp]);
 			})
 		});
@@ -692,6 +682,11 @@
 				// instrument.add(\eqSynth -> Synth(\equalization, [\in, out, \out, out, \ampMod, 0.25], instrument[\fxGrp]));
 				// ~eqSynth = Synth(\equalization, [\in, 1, \out, 1, \ampMod, 0.25], ~fxGrp);
 
+
+				// distorsion Synth
+				instrument.add(\distoSynth -> Synth.head(instrument[\fxGrp], \distorsion, [
+					\in, instrument[\busSynth][\fx]
+				]));
 
 				// reverb Synth (tail of the fx group)
 				instrument.add(\revSynth -> Synth.tail(instrument[\fxGrp], [\reverbMono, \reverbStereo][instrument[\audioChan] - 1], [
@@ -720,8 +715,8 @@
 			"".postln;
 			s.bind({
 
-				// mappings
-
+				// mappings of distortion
+				instrument[\distoSynth].map(\drive, instrument[\busSynth]["burst"]);
 
 				// mappings of \triBand
 
@@ -1119,6 +1114,9 @@
 						// release Synth envelope
 						synth.set(\gate, 0);
 						synth = nil;
+
+						// add am envelope release for the modulation Synth
+
 					});
 					synth;
 				};
@@ -1150,10 +1148,10 @@
 				{ (">>> Shake modulation released").postln; };
 			}, '/' ++ interface ++ '/' ++ port ++ '/shakeState');
 
-			OSCdef('jabTest', {
+			OSCdef(interface ++ port ++ "jabTest", {
 				arg msg;
 				msg.postln;
-			}, '/jabTest');
+			}, "/jabTest");
 
 
 
@@ -1274,21 +1272,79 @@
 			// Out.ar(out, sigComp); // Mono
 		});
 
-		// multiband equalizer TBC USAGE
-		// ~synthDefMaker.(\equalization, {
-		// 	arg out=0, in=0, ampMod=0.25;
-		// 	var sig, dry;
-		// 	dry = In.ar(in, 1);
-		// 	sig = BPF.ar(
-		// 		dry,
-		// 		\freqs.kr(Array.series(10, 100, 1000)) * LFNoise2.kr(\modF.kr(Array.rand(10, 0.5, 2.0))).range(-3.dbamp, -3.dbamp),
-		// 		LFNoise2.kr(\modQ.kr(Array.rand(10, 0.5, 2.0))).range(0.1, 1.0)
-		// 	);
-		// 	sig = sig * LFNoise2.kr(\modA.kr(Array.rand(10, 0.5, 2.0))) * ampMod;
-		// 	sig = Mix.ar(sig);
-		// 	sig = dry + sig;
-		// 	Out.ar(out, sig);
-		// });
+		// Pitch modulation Synth
+		// individual modulation will be mapped to each triggered multiFilter Synth...
+		~synthDefMaker.(\modPitch, { // COME BACK!!!
+			arg out=0, in=0, ampMod=0.25;
+			var sig, dry;
+			// mapping for notes Vibrato / Pitch modulation
+			//
+			var strips;
+			var speedU, widthU, speedD, widthD;
+			var speed, width, modU, modD, modEnv, mod, dev;
+
+			// read normalized strip values
+			// strips = In.kr(instrument[\busSynth]["vibratoStrips"], 7);
+			strips = In.kr(in, 7);
+
+			// modulation envelope
+			//
+			// modEnv = EnvGen.kr(Env([1, dev, 1]));
+
+			// calculate modulation speed (2 arrays of 6 values)
+			// and (2 arrays of 6 values as well)
+			// speed = [ strips[1..6], strips[0..5] ].lincurve(0, 0.5, 8, 18, 0, nil);
+			speedU = strips[1..6].lincurve(0.1, 0.5, 12, 18, 0, nil);
+			speedD = strips[0..5].lincurve(0.1, 0.5, 12, 18, 0, nil);
+			// width = speed.lincurve(8, 18, 0.1, 0.5, 0, nil);
+			widthU = speedU.lincurve(8, 18, 0.1, 0.5, 0, nil);
+			widthD = speedD.lincurve(8, 18, 0.1, 0.5, 0, nil);
+
+			// calculate modulation when touching the upper strip of a note
+			// modulates 1 octave up when touched
+			modU = LFPulse.kr(
+				speedU * LFNoise1.kr(1.0!6).range(0.9, 1.1),
+				0,
+				widthU
+			).range(1, (strips[1..6]).collect( {|i| (i > 0).if(2, 1) }) );
+
+			// calculate modulation when touching the lower strip of a note
+			// modulates 1 fourth down when touched
+			modD = LFPulse.kr(
+				speedD * LFNoise1.kr(1.0!6).range(0.9, 1.1),
+				0,
+				widthD
+			).range(1, (strips[0..5]).collect( {|i| (i > 0).if(2/3, 1)} ) );
+
+			// combine both modulations
+			mod = Lag.kr(modU * modD, 0.01);
+			// speedU.poll;
+			// modU.poll;
+			// mod.poll;
+			// write on control busses
+			// Out.kr(instrument[\busSynth]["vibrato"], mod);
+			// freeze vibrato (fDev = 1.0) during preset transitions
+
+			// presetChanging = 1 during transition, 0 otherwise ENLEVER!!!!!!!
+			Out.kr(instrument[\busSynth]["vibrato"], mod);
+		});
+
+		// distorsion Synth
+		// to be placed before reverb
+		// drive will be controlled by a bus
+		~synthDefMaker.(\distorsion, {
+			arg in = 0, drive = 4.0, rise = 0.1, trig = 0, blendFrac = 0.3;
+			var sig;
+			sig = In.ar(in, 2);
+			// sig = (sig * drive).softclip / drive.sqrt;
+			sig = sig * drive; // amplification
+			sig = (
+				( sig.tanh ). blend( sig.fold2(1.0), blendFrac ) // mix 2 disto ( tanh softer )
+			).softclip / drive.sqrt;
+			// map blendFrac to a bus?
+			ReplaceOut.ar(in, sig); //
+		});
+		//
 
 		// reverb -> declared in main SC file
 

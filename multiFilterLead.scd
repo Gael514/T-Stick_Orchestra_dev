@@ -456,111 +456,112 @@
 
 				// Mapping for timbre parameters
 				{
-					// safer version for flicking timbre presets
-					var gyro;
-					var switchPos, switchNeg;
-					var posTrig, negTrig;
-					var selector;
-					var cooldown = 0.99;
+					// flick gesture & preset switch
+					var gyro, switchPos, switchNeg, trigPos, trigNeg;
+					var selector, trig, debounce = 1.0;
 
-					var trig;
+					// variables for timbre parameters
+					var preset, base = 0, numParams = instrument[\busSynth]["timbre"].numChannels, params;
+					var lag, curv, latchParams;
+					var rqCurrent, rqTarget, rqFactor, ampMatCurrent; // rq vs ampMat safety addition
 
-					var preset, base = 0;
-					var numParams, latched, params;
-					var lag, curv;
-					var rqCurrent, rqTarget, compensationFactor, ampMatCompensated; // rq vs ampMat safety addition UNNECESSARY?
+					// gyro input (x-axis only)
+					gyro = In.kr(
+						instrument[\busDmi][interface ++ "/raw/gyro"].index, 1
+					);
 
-					// gyro values around x-axis
-					gyro = In.kr(instrument[\busDmi][interface ++ "/raw/gyro"].index, 1);
-
-					// FLICK DETECTION
-					// hysteresis
+					// flick detection (both directions)
 					switchPos = Schmidt.kr(gyro, 5, 10);
 					switchNeg = Schmidt.kr(gyro.neg, 5, 10);
 
-					// rising edge detection
-					posTrig = (HPZ1.kr(switchPos) > 0);
-					negTrig = (HPZ1.kr(switchNeg) > 0);
+					// detect Schmitt trigger ramping from 0 to 1
+					// HPZ1 outputs 1 when Schmitt changes from 0 to 1
+					// -1 when Scmitt changes from 1 to
+					// 0 otherwise
+					trigPos = ( HPZ1.kr(switchPos) > 0 ); // outputs 1 only when swotchPos rises from 0 to 1 ( => trigger )
+					trigNeg = ( HPZ1.kr(switchNeg) > 0 ); // outputs 1 only when swotchNeg rises from 0 to 1 ( => trigger )
 
-					// debounce prevents multiple triggers from noisy motion
-					posTrig = Trig1.kr(posTrig, cooldown);
-					negTrig = Trig1.kr(negTrig, cooldown);
+					// debounce: prevent multiple triggers for 1s
+					// successive triggers in opposite directions should be possible
+					trigPos = Trig1.kr(trigPos, debounce);
+					trigNeg = Trig1.kr(trigNeg, debounce);
 
-					//
-					// stable selector
-					selector = PulseCount.kr(posTrig) - PulseCount.kr(negTrig);
-
-					// wrap between 0, 1, 2
+					// counter for selected timbre
+					// PulseCount counts all triggers in each direction // find more efficient alternative?
+					selector = PulseCount.kr(trigPos) - PulseCount.kr(trigNeg);
+					// wrap around 0, 1 or 2 ( 3 is wrapped to 0 )
 					selector = selector.wrap(0, 3);
 
-					// PARAMETER READING
+					// timbre parameters reading
 					// Impulse.kr(0) plays a single impulse as initial trigger
+					// needed to make sure 'latchParams' is latched to the default timbre parameters
 					trig = Changed.kr(selector) + Impulse.kr(0);
 
-					numParams = instrument[\busSynth]["timbre"].numChannels;
-
-					// calculate an array of different lags
-					// force rq and ampMat on same lag
-					lag = Array.fill(numParams, { |i|
-						if (i == 1) { 2.0 } // fixed lag duration for rq
+					// calculate an array of different lags for each timbre parameter
+					// IS THERE a reason to force rq and ampMAt on the same lag?
+					lag = Array.fill(numParams, {|i|
+						if (i == 1) { 2.0 } // fixed lag duration for rq NECESSARY?
 						{
-							if (i == 2) { 2.0 } // fixed lag duration for ampMat
+							if (i == 2) { 2.0 } // fixed lag duration for ampMat NECESSARY?
 							{ 0.5.rrand(2.0) } // random lags
 						}
 					});
 
-					// curv = [-4.0] ++ Array.fill(numParams - 1, {-4.0.rrand(4.0)});
-					curv = Array.fill(numParams, { |i|
-						if (i == 1) { 0 } // linear lag for rq
+					// array of different lag curves for each timbre parameter
+					// curv = [-4.0] ++ Array.fill(numParams - 1, { -4.0.rrand(4.0) });
+					curv = Array.fill(numParams, {|i|
+						if (i == 1) { 0.0 } // linear lag for rq NECESSARY?
 						{
-							if (i == 2) { 0 } // linear lag for ampMat
-							{ -4.0.rrand(4.0) }
+							if (i == 2) { 0.0 } // linear lag duration for ampMat NECESSARY?
+							{ -4.0.rrand(4.0) } // random lag curves
 						}
 					});
 
-					// position to read from in the buffer
-					// reminder: timbre presets are loaded in alphabetical order in the buffer
+					// positio to read from in the buffer
+					// reminder: timbre presets are loaded in alphabetical order
 					base = selector * numParams;
 
-					// read + latch
-					latched = Array.fill(numParams, { |i|
+					// read parameters + latch
+					latchParams = Array.fill(numParams, { |i|
 						Latch.kr(
 							BufRd.kr(
-								1,
+								1, // each param latched individually
 								instrument[\bufPreset],
-								base + i
+								base + i // param position
 							),
-							trig
+							trig // latches on new values only when selectro changes value
+							// Impulse.kr(0) in trig ensures 'params' will latch to initial timbre preset and written on "timbre" busses
 						)
 					});
 
 					// varlag smoothing
-					params = VarLag.kr(latched, lag, curvature: curv); 	// warp optional
+					params = VarLag.kr(latchParams, lag, curvature: curv); // warp optional
 
 					// dynamic correction of ampMat vs rq
+					// MAKE SURE IT WORKS REMOVE IF IT CHANGES NOTHING
 
 					// rq target value
-					rqTarget = latched[1];
-					// current value from Varlag
+					rqTarget = latchParams[1];
+					// current value from VarLag
 					rqCurrent = params[1];
 
-					// calculate compensation for ampmat current value
-					compensationFactor = (rqTarget / rqCurrent.max(1e-4)).sqrt.min(1.0);
-					ampMatCompensated = params[2] * compensationFactor;
+					// calculate compensation for ampMat cut=rrent value
+					rqFactor = ( rqTarget / rqCurrent.max(1e-4) ).sqrt.min(1.0); // rqFactor will eventually reach 1.0
+					ampMatCurrent = params[2] * rqFactor;
 
-					// additional safety
-					params[2] = ampMatCompensated.clip(0, 20.dbamp);
+					// limit ampMat modififcation DOES IT REALLY MAKE A DIFFERENCE???
+					params[2] = ampMatCurrent.clip(0, 20.dbamp);
 
 					Out.kr(instrument[\busSynth]["timbre"], params);
 
-					// Signal that a preset change is in progress for 2 seconds
-					// used to freeze vibrato during transition
+					// Control signal to freeze vibrato during timbre transition
+					// freeze for 2s ENLEVER ??? TESTER PLUS!!!
 					Out.kr(instrument[\busSynth]["presetChanging"], Trig1.kr(Changed.kr(selector), 2.0));
 
-					// Send preset number to language at each change
-					SendReply.kr(Changed.kr(selector), '/' ++ interface ++ '/' ++ port ++ '/presetChange', selector);
-					// also write the preset number on its control bus
-					Out.kr(instrument[\busSynth]["presetSel"], selector);
+					// Notify preset change REMOVE WHEN CONSISTENT
+					SendReply.kr(Changed.kr(selector), "/" ++ interface ++ "/" ++ port ++ "/presetChange", selector);
+					// also write the preset number on its control bus REMOVE???
+					Out.kr(instrument[\busSynth]["presetSel"], selector); // NECESSARY?
 
 				}.play(instrument[\mappingGrp]);
 
